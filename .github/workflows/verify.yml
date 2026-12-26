@@ -1,5 +1,8 @@
 name: Verify portable worker
-on: workflow_dispatch
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [main]
 permissions:
   contents: read
 jobs:
