@@ -134,6 +134,7 @@ def research_gate(host, catalog, packet, records):
     refs = catalog.get("research_runs", {}).get(packet["version"])
     w.need(isinstance(refs, list) and 1 <= len(refs) <= 3, "independent research review required (two retries max)")
     previous = None
+    predecessors = []
     seen = set()
     for index, ref in enumerate(refs):
         run = load_record(host/"trusted-runs", ref)
@@ -150,17 +151,32 @@ def research_gate(host, catalog, packet, records):
         if checks.get("decision") == "revise":
             reason = checks.get("correction")
             w.need(isinstance(reason,str) and 0 < len(reason.strip()) <= 240, "research correction missing")
-            previous = w.digest(run)
+            prior = trace.get("route_snapshot")
+            brief = trace.get("brief_snapshot")
+            w.need(isinstance(prior,dict) and isinstance(brief,dict)
+                   and all(prior.get(k)==packet[k] for k in
+                           ("schema","work_id","version","client","owner_project","profile_sha256",
+                            "intent","platform","role_packets"))
+                   and {"brief","brand","shoot","rights","analytics"} <= set(prior.get("inputs",{}))
+                   and prior.get("research_sha256")==artifact==w.digest(brief)
+                   and w.key(brief.get("author"))!=run["principal"], "prior research binding mismatch")
+            earlier = runtime_receipt(host, ref, "research", prior, artifact)
+            predecessors.append(earlier)
+            previous = earlier["receipt_sha256"]
             w.need(index+1 < len(refs), "research needs correction; consult the private review trace")
             continue
         w.need(index == len(refs)-1 and checks.get("decision") == "pass"
                and checks.get("dimensions") == dict.fromkeys(
                    ("source", "goal", "scope", "voice", "limitations"), "PASS"),
                "incomplete research check")
-        return runtime_receipt(host, ref, "research", packet, packet["research_sha256"])
+        final = runtime_receipt(host, ref, "research", packet, packet["research_sha256"])
+        if predecessors:
+            final["predecessors"] = predecessors
+        return final
 
 
 def distinct_reviewer(review, other):
     if review:
-        w.need(all(review[key] != other[key] for key in ("principal", "run_id", "trace_id")),
+        w.need(all(r[key] != other[key] for r in [review,*review.get("predecessors",[])]
+                   for key in ("principal", "run_id", "trace_id")),
                "independent research reviewer required")

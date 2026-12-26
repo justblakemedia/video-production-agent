@@ -26,10 +26,12 @@ The worker renders 720×1280 review proxies at 30 fps. A 1080×1920 finish requi
 python browser_check.py
 ```
 
-The suite generates original geometric clips and diagnostic tones under a disposable directory. No media ships here. The optional phone-size check clicks through the real loopback page and verifies playback, a changed hash, scene reuse and exact restore. The manual workflow in .github/workflows runs the worker tests only. Browser acceptance must be recorded separately.
+The suite generates original geometric clips and diagnostic tones under a disposable directory. No media ships here. The optional phone-size check clicks through the real loopback page and verifies playback, a changed hash, scene reuse and exact restore. GitHub Actions runs the worker tests on pushes to main and by manual dispatch. Browser acceptance must be recorded separately.
 
 ## Use the private dispatcher
 
 Follow [HOST.md](HOST.md). The host must independently authenticate people and observe agent runs. Role files and test receipts cannot prove a run. The beta supports scoped organic Instagram review. Paid editing, music generation, raw account connections and external delivery are disabled. A missing runner, permission, fresh observation, operator decision or independent review is a hold. The lab does not qualify a real client job.
+
+Use [production readiness](PRODUCTION-READINESS.md) for the current release gates and the `inspect-export` command. It produces a frame sheet and technical observations without changing review status.
 
 Read [BENCHMARK.md](BENCHMARK.md) before a pilot. Do not infer quality, retention or time savings from engineering tests. Keep private business context in the business's own restricted store. The portable codebase is the intended single upstream after acceptance. Keep historical jobs and their exact verifier in place, with no concurrent writer. No client cutover is part of this package.

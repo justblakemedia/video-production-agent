@@ -19,6 +19,7 @@ OPS = {
     "route",
     "prepare",
     "storyboard",
+    "inspect-export",
     "select",
     "revise",
     "review",
@@ -116,7 +117,7 @@ def _dispatch(host, request):
         else {"op", "work_id", "version"}
         | (
             set()
-            if op in ("inspect-sources", "inspect-drive-sources", "route", "prepare", "storyboard", "history")
+            if op in ("inspect-sources", "inspect-drive-sources", "route", "prepare", "storyboard", "inspect-export", "history")
             else {"event_id"}
         )
     )
@@ -213,7 +214,7 @@ def _dispatch(host, request):
         event_id = None
         e = None
         negative = False
-        if op not in ("prepare", "storyboard"):
+        if op not in ("prepare", "storyboard", "inspect-export"):
             w.need(row, "prepare job first")
             event_id = w.key(request["event_id"])
             e = record(host / "trusted-events", event_id)
@@ -320,6 +321,19 @@ def _dispatch(host, request):
             # Do not probe any proposed media until its host-assigned source/rights route has passed.
             w.validate(plan, src, require_editorial=mode == "private-owner")
             check_current_drive()
+        if op == "inspect-export":
+            import export_evidence
+            w.need(row and cur == version and row["state"] in
+                   {"awaiting_critic","reviewed","needs_changes","delivered"}, "current export required")
+            folder = verify_render_receipt(private,row)
+
+            def recheck():
+                w.need(record(host/"catalog",job)==allowed, "catalog changed during inspection")
+                check_current_drive()
+                for item in plan["sources"]:
+                    w.need(w.sha(w.bounded(src,item["file"]))==item["sha256"],"source changed")
+
+            return export_evidence.build(private,folder,row,plan,recheck)
         if op == "storyboard":
             w.need(row and cur == version, "current rough cut required")
             return rough_board(private, row, allowed)[0]

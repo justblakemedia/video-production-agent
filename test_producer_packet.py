@@ -163,3 +163,32 @@ class ProducerPacket(unittest.TestCase):
             for op in ("route","inspect-sources","inspect-drive-sources"):
                 with self.assertRaisesRegex(ValueError,"byte custody"):dispatch.dispatch(c.h,dict(req,op=op))
         self.assertEqual(len(list((root/"producer-packets").glob("*/packet.json"))),1)
+
+    def test_aliased_path_before_probe(self):
+        self.duplicate_inventory("s0.mp4")
+
+    def test_independent_copy_before_probe(self):
+        import shutil
+        src = self.case.j/"sources"
+        shutil.copyfile(src/"s0.mp4", src/"copy.mp4")
+        self.assertFalse((src/"copy.mp4").samefile(src/"s0.mp4"))
+        self.duplicate_inventory("copy.mp4")
+
+    def duplicate_inventory(self, alias):
+        c = self.case
+        for old, source in zip(c.p["sources"], self.assets, strict=True):
+            old.update(source, id=old["id"], allowed_uses=["review"])
+        c.p["sources"][1].update(file=alias, sha256=self.assets[0]["sha256"])
+        c.artifacts = {a["id"]:a["sha256"] for a in c.p["sources"]}
+        c.create()
+        c.docs["shoot"]["files"] = {a["id"]:a["file"] for a in c.p["sources"]}
+        c.update_doc("shoot")
+        c.pin()
+        c.receipt(c.call("route"),"editor",w.digest(c.p),"author","test-editor","test-e")
+        for op in ("inspect-sources","prepare"):
+            with self.subTest(op=op), patch.object(w,"inspect",side_effect=AssertionError("unexpected probe")):
+                with self.assertRaisesRegex(ValueError,"duplicate source"):
+                    c.call(op)
+                self.assertFalse((c.j/"producer-packets").exists())
+                self.assertFalse((c.j/"renders").exists())
+                self.assertFalse((c.h/"state/test/v1.json").exists())

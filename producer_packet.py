@@ -29,7 +29,7 @@ def inventory(private, route, docs):
         found[ident]=(p,pin)
     # Inspect no file before the permissions for all files are known.
     before={p:fingerprint(p) for p,_ in found.values()}
-    for p,pin in found.values():w.need(w.sha(p)==pin,"file does not match shoot revision")
+    w.verify_sources(found, "file does not match shoot revision")
     w.need(all(not p.is_symlink() and fingerprint(p)==sig for p,sig in before.items()),"source changed during complete inventory check")
     return found
 

@@ -214,3 +214,43 @@ class Revision(unittest.TestCase):
         self.stage("c", shifted)
         self.choose("c", "b")
         self.assertFalse(any(s["reused"] for s in self.receipt("c")["scenes"]))
+
+    def test_export_proof_uses_actual_frames_and_cannot_approve(self):
+        # A silent black source despite an original-audio edit. The final held shot is intentional.
+        src = self.job/"sources"
+        w.ff("-f","lavfi","-i","color=black:s=180x320:r=30:d=4",
+             "-f","lavfi","-i","anullsrc=r=48000:cl=stereo:d=4","-c:v","libx264",
+             "-c:a","aac",src/"black.mp4")
+        self.plan["sources"][0].update(file="black.mp4",sha256=w.sha(src/"black.mp4"))
+        first,middle,last=self.plan["concepts"][0]["cuts"]
+        first.update(out=1.7,overlay="",speech=True,captions=[{"in":.2,"out":1.2,"text":"Synthetic cue"}])
+        middle.update(out=1.2)
+        last.update(out=1.2,hold_last=.8,sound="silent")
+        self.stage("a", self.plan)
+        self.choose("a")
+        original=self.row("a")
+        proof=self.call("inspect-export","a")
+        self.assertFalse(proof["publication_authorized"])
+        self.assertEqual(proof["state"],"needs_human_review")
+        self.assertEqual(proof["render_sha256"],original["render_sha256"])
+        folder=self.job/"review-evidence"/proof["evidence_id"]
+        self.assertEqual(w.sha(folder/"proof.jpg"),proof["sheet_sha256"])
+        self.assertEqual(w.read(folder/"report.json"),proof)
+        self.assertEqual(proof["frames"],[0,5,6,35,36,44,45,74,75,104,105,128])
+        self.assertEqual([(c["start_frame"],c["end_frame_exclusive"]) for c in proof["captions"]],[(6,36)])
+        # Independent pixel readback. Text is the only bright object on this black shot.
+        pixels=w.run("ffmpeg","-v","error","-i",str(self.render("a")/"draft.mp4"),
+                     "-vf","crop=640:200:40:900,scale=160:50","-frames:v","45",
+                     "-pix_fmt","gray","-f","rawvideo","-")
+        self.assertEqual([n for n in range(45) if max(pixels[n*8000:(n+1)*8000])>100],list(range(6,36)))
+        flags={(e["kind"],e["planned"]) for e in proof["intervals"]}
+        self.assertTrue({("black",False),("silence",False),("freeze",False),
+                         ("silence",True),("freeze",True)} <= flags,proof["intervals"])
+        self.assertTrue(-70<proof["integrated_lufs"]<0)
+        self.assertTrue(-70<proof["true_peak_dbtp"]<0)
+        self.assertEqual(self.row("a"),original)
+        self.assertEqual(self.call("inspect-export","a"),proof)
+        (folder/"proof.jpg").write_bytes(b"changed")
+        self.call("inspect-export","a",error="evidence drift")
+        (src/"black.mp4").write_bytes(b"withdrawn")
+        self.call("inspect-export","a",error="source changed")

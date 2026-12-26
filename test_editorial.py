@@ -72,6 +72,24 @@ class RecipeChecks(unittest.TestCase):
             self.p["concepts"][1]["cuts"][i]["beat"]=role
         self.p["concepts"][1]["template"]="event-moment"
         self.valid();self.p["observations"][5]["continuity_reference"]="different event";self.reject("continuity")
+    def test_matching_transcript_still_requires_readable_captions(self):
+        self.multi("recorded-insight")
+        cue=self.p["concepts"][1]["cuts"][0]["captions"][0]
+        with patch.object(w,"media",return_value=FACTS):
+            w.validate(self.p, "unused", require_editorial=True)
+            for duration in (.001,.03,.6):
+                with self.subTest(duration=duration), self.assertRaisesRegex(ValueError,"caption exposure"):
+                    cue["out"]=duration
+                    w.validate(self.p,"unused",require_editorial=True)
+            cue["out"]=1
+            w.validate(self.p,"unused",require_editorial=True)
+            self.p["caption_max_cps"]=12
+            with self.assertRaisesRegex(ValueError,"caption exposure"):
+                w.validate(self.p,"unused",require_editorial=True)
+            self.p["caption_max_cps"]=200
+            with self.assertRaisesRegex(ValueError,"caption limit"):
+                w.validate(self.p,"unused",require_editorial=True)
+
     def test_speech_actual_words_source_audio_and_order(self):
         c=self.p["concepts"][1];c["template"]="recorded-insight"
         for i,role in enumerate(e.RECIPES[c["template"]]):

@@ -72,6 +72,17 @@ def inspect(p):
     }
 
 
+def verify_sources(inventory, mismatch):
+    """Check the entire authorized inventory before probing even its first source."""
+    paths = set()
+    digests = set()
+    for path, expected in inventory.values():
+        need(path not in paths and expected not in digests, "duplicate source path or content")
+        need(sha(path) == expected, mismatch)
+        paths.add(path)
+        digests.add(expected)
+
+
 def media(plan, root):
     need(plan["client"] == workspace.CLIENT, "wrong client")
     need(0 < len(plan["sources"]) <= 30, "1–30 source limit")
@@ -93,9 +104,11 @@ def media(plan, root):
             and plan["usage"] in uses,
             "usage not cleared",
         )
-        p = bounded(root, a["file"])
+        result[aid] = (bounded(root, a["file"]), a["sha256"])
+    verify_sources(result, "source changed")
+    for aid, (p, expected) in result.items():
         facts = inspect(p)
-        need(facts["sha256"] == a["sha256"], "source changed")
+        need(facts["sha256"] == expected, "source changed")
         result[aid] = (p, facts)
     return result
 
@@ -118,6 +131,8 @@ def validate(plan, root, require_editorial=False):
         editorial.validate(plan, assets)
     else:
         need({c["template"] for c in cs} == TEMPLATES, "legacy proof requires distinct templates")
+    max_cps = plan.get("caption_max_cps", 20)
+    need(type(max_cps) is int and 1 <= max_cps <= 20, "invalid caption limit")
     openings = set()
     for c in cs:
         need(
@@ -183,6 +198,7 @@ def validate(plan, root, require_editorial=False):
             ),
             "template duration exceeded",
         )
+        caption_windows(c["cuts"], max_cps)
         h = c["cuts"][0]
         openings.add((h["asset"], h["in"], h["overlay"].strip().casefold()))
     need(len(openings) == 3, "duplicate openings")
@@ -257,8 +273,34 @@ def ff(*args, cwd=None):
     )
 
 
+def ass_ticks(t):
+    return round(t * 100)
+
+
+def caption_windows(cuts, max_cps):
+    """Clip ASS exposure to the rendered scene and record zero-based, half-open frames."""
+    windows = []
+    offset = 0
+    for index, (cut, count) in enumerate(zip(cuts, audio_lengths(cuts)[1], strict=True)):
+        previous = 0
+        for cue in cut.get("captions", []):
+            first, end = (ass_ticks(cue[k]) for k in ("in", "out"))
+            start = (first * 30 + 99) // 100
+            stop = min(count, (end * 30 + 99) // 100)
+            chars = len(cue["text"].strip())
+            need(first >= previous and chars > 0 and end - first >= 50 and stop - start >= 15
+                 and chars * 100 <= max_cps * (end - first)
+                 and chars * 30 <= max_cps * (stop - start),
+                 "caption exposure too short, overlapping or too fast")
+            windows.append(dict(cut=index, start_frame=offset + start, end_frame_exclusive=offset + stop,
+                                start_cs_in_cut=first, end_cs_in_cut=end, characters=chars))
+            previous = end
+        offset += count
+    return windows
+
+
 def ass_time(t):
-    n = round(t * 100)
+    n = ass_ticks(t)
     return "%d:%02d:%02d.%02d" % (n // 360000, (n // 6000) % 60, (n // 100) % 60, n % 100)
 
 

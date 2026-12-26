@@ -29,7 +29,7 @@ class SoundClock(unittest.TestCase):
         # Use FFmpeg's own stereo→mono conventions for a sample-accurate trusted reference.
         cls.signal=signal;cls.ranges=[(.163,1.251),(1.251,2.317),(2.317,3.498)]
         src=dict(id='probe',file=mov.name,client='north',private_edit=True,rights_reference='Original software test',allowed_uses=['organic'],sha256=w.sha(mov))
-        cuts=[dict(asset='probe',**{'in':a,'out':b},sound='original',speech=True,captions=[dict(text='Synthetic cue',**{'in':0,'out':.40})],framing='fit',evidence='Original moving test chart and synthesized audio',overlay='') for a,b in cls.ranges]
+        cuts=[dict(asset='probe',**{'in':a,'out':b},sound='original',speech=True,captions=[dict(text='Synthetic cue',**{'in':0,'out':.70})],framing='fit',evidence='Original moving test chart and synthesized audio',overlay='') for a,b in cls.ranges]
         concepts=[]
         for i,kind in enumerate(('place-first','process-first','reveal-first')):
             cc=copy.deepcopy(cuts);cc[0]['overlay']='Test '+str(i+1)

@@ -64,6 +64,10 @@ def checked(c, who="fact-checker", ref="qc", decision="pass", resolves=None, pri
         work_id="test", version="v1", decision=decision, resolves=resolves,
         dimensions=dict.fromkeys(("source","goal","scope","voice","limitations"),"PASS"),
         correction="Review the visible landmark and the chosen outcome." if decision=="revise" else None)
+    if decision=="revise":
+        import research
+        trace["route_snapshot"]=packet
+        trace["brief_snapshot"]=research.build(packet,c.docs)
     c.save("runner-traces/tr-"+ref,trace)
     run = w.read(c.h/("trusted-runs/"+ref+".json"))
     run["trace_sha256"] = w.digest(trace)
@@ -126,6 +130,29 @@ class Research(unittest.TestCase):
             c.pin()
             with self.subTest(problem=problem), self.assertRaises(ValueError):
                 c.call("route")
+
+    def test_unrelated_research_predecessor_cannot_seed_a_pass(self):
+        c=self.c
+        checked(c,ref="returned",decision="revise")
+        trace=w.read(c.h/"runner-traces/tr-returned.json")
+        run=w.read(c.h/"trusted-runs/returned.json")
+        trace.update(route_sha256="f"*64,skill_reads={},context_reads={})
+        run.update(route_sha256=trace["route_sha256"],trace_sha256=w.digest(trace),
+                   observed_skill_reads={},observed_context_reads={})
+        c.save("runner-traces/tr-returned",trace)
+        c.save("trusted-runs/returned",run)
+        c.docs["brief"]["strategy"]["hypothesis"]="Check the doorway as the opener."
+        c.update_doc("brief")
+        c.pin()
+        packet,_=checked(c,prior=["returned"],resolves=w.digest(run))
+        c.p["research_sha256"]=packet["research_sha256"]
+        for concept in c.p["concepts"]:concept["creative_tags"]=["landmark"]
+        c.save("jobs/test/plans/v1",c.p)
+        c.cat["versions"]["v1"]=w.digest(c.p)
+        c.save("catalog/test",c.cat)
+        c.receipt(packet,"editor",w.digest(c.p),"author","test-editor","test-e")
+        with patch.object(w,"media",return_value=FACTS), self.assertRaisesRegex(ValueError,"binding mismatch"):
+            c.call("prepare")
 
     def test_research_correction_and_separation(self):
         c = self.c
