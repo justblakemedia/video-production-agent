@@ -1,0 +1,42 @@
+{
+  "editor": [
+    ".codex/agents/short-form-video-editor.toml",
+    "c458fc248fb2fa857ff3b6d199a7347da2c81ada",
+    "editor instructions"
+  ],
+  "critic": [
+    ".codex/agents/short-form-video-critic.toml",
+    "be5636fa15fda6ba643f888c137a60bbd8bda49d",
+    "critic instructions"
+  ],
+  "researcher": [
+    ".codex/agents/brief-reviewer.toml",
+    "304f27bd1fea19a6ff53036512141f98ba9405a8",
+    "researcher instructions"
+  ],
+  "editing": [
+    "skills/editing/SKILL.md",
+    "97d15c562d057a165d2a46d2080145502edc270a",
+    "editing instructions"
+  ],
+  "recipes": [
+    "editorial.py",
+    "be9535386e07af771dbf560dc2f0184ffb211ffc",
+    "recipes instructions"
+  ],
+  "qa": [
+    "skills/review/SKILL.md",
+    "5e8eaf05e4f5f8c539f0dd209dbd0e6cd5ad7f09",
+    "qa instructions"
+  ],
+  "research": [
+    "skills/research/SKILL.md",
+    "e3a7a7c623ebc714c665a0f323eea3fd45497023",
+    "research instructions"
+  ],
+  "rules": [
+    "AGENTS.md",
+    "d5fff0e7a899e9cd6a624ba49fce7de6dde595f3",
+    "rules instructions"
+  ]
+}

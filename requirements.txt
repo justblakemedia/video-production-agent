@@ -1,0 +1,2 @@
+# Production Python dependency. Debian/Ubuntu python3-pil is sufficient.
+Pillow>=9.2
