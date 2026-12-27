@@ -43,7 +43,7 @@ class Routes(unittest.TestCase):
     def test_prepare_identifies_missing_editor_receipt(self):
         self.cat["editor_runs"].clear()
         self.save("catalog/test", self.cat)
-        with self.assertRaisesRegex(ValueError, "editor.*receipt"):
+        with self.assertRaisesRegex(ValueError, r"editor_runs.*v1.*receipt"):
             self.call("prepare")
 
     def test_plan_alone_does_not_offer_choices(self):
@@ -144,7 +144,7 @@ class Routes(unittest.TestCase):
         selection=dict(actor="operator-north",decision="select-for-private-draft",source_reference="Simulated identity in temporary test only",plan_sha256=w.digest(self.p),concept=self.p["concepts"][0]["id"])
         sha=event("select","selection",selection=selection)["render_sha256"]
         checks=dict(render_sha256=sha,continuous_sound_on=True,muted_opening=True,phone_size=True,decoded_full_export=True,verdict="READY FOR OWNER REVIEW",dimensions=dict.fromkeys(["story","visuals","pacing","audio","text-accessibility","factual-alignment","technical-integrity"],"PASS"))
-        with self.assertRaisesRegex(ValueError, "independent critic pass"):
+        with self.assertRaisesRegex(ValueError, "critic_reference.*independent critic pass"):
             event("deliver","too-soon",render_sha256=sha,role="private-owner",destination="owner-private-review")
         self.assertNotIn("deliverable", w.read(self.h/"state/test/v1.json"))
         def review():return event("review","assessment",render_sha256=sha,role="independent-critic",disposition="pass",run_ref="reviewer",evidence=["Synthetic adapter test; no human review."])

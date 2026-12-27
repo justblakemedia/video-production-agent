@@ -19,6 +19,7 @@ MODES = {"synthetic", "private-owner", "internal-proof"}
 OPS = {
     "inspect-sources",
     "inspect-drive-sources",
+    "stage-owner-request",
     "route",
     "prepare",
     "storyboard",
@@ -154,7 +155,7 @@ def _dispatch(host, request):
     w.need(version != "current", "reserved version name")
     allowed = record(host / "catalog", job)
     if op == "prepare" and version in allowed.get("routing", {}) and version not in allowed["versions"]:
-        raise ValueError("prepare requires a host-pinned plan and editor run receipt for this version")
+        raise ValueError("prepare requires a host-pinned plan and catalog.editor_runs receipt for this version")
     w.need(
         allowed["client_id"] == workspace.CLIENT
         and (
@@ -170,6 +171,11 @@ def _dispatch(host, request):
     w.need(mode in MODES and (workspace.LAB or mode == "private-owner"), "invalid host mode")
     # Host-only catalog resolves paths; request has no filesystem or connector authority.
     private = root_ok(host / "jobs" / job)
+    if op == "stage-owner-request":
+        import trim_candidate
+        w.need(not workspace.LAB and mode == "private-owner", "private owner request required")
+        return trim_candidate.trim(host, dict(work_id=job, event_id=request["event_id"]),
+                                   owner_version=version)
     src = private / "sources"
     if op in {"inspect-sources", "inspect-drive-sources"}:
         w.need(mode == "private-owner", "inspection is only for the private host")
@@ -228,7 +234,7 @@ def _dispatch(host, request):
                        "delivery not authorized. Resolve the hold in a new reviewed revision")
                 w.need(row["state"] in ("reviewed", "delivered") and row.get("critic_reference")
                        and row.get("disposition") == "pass",
-                       "delivery not authorized. Obtain an independent critic pass on this exact export first")
+                       f"delivery not authorized. Missing state/{job}/{version}.json critic_reference for an independent critic pass on this export")
             if op == "review":
                 w.need(row.get("render_sha256"), "select or revise a private draft before review")
             w.need(request.get("event_id"), "provide the authenticated host event_id for " + op)
@@ -260,6 +266,8 @@ def _dispatch(host, request):
             w.need(
                 live.get("mode") == mode
                 and live.get("versions", {}).get(version) == pinned
+                and live.get("critic_runs",{}).get(version) == allowed.get("critic_runs",{}).get(version)
+                and live.get("editor_runs",{}).get(version) == allowed.get("editor_runs",{}).get(version)
                 and w.digest(live_packet) == w.digest(packet),
                 "Drive job route changed during operation",
             )
@@ -284,7 +292,7 @@ def _dispatch(host, request):
             if row:
                 w.need(
                     row.get("engine") == w.engine_stamp(),
-                    "historical engine or unpinned row; do not replay here. Use verify-history with trusted MP4 SHA, pin the original engine, or prepare a new version",
+                    "historical engine or unpinned row. Use the original pinned verifier for history or prepare a new version",
                 )
             if mode == "private-owner":
                 w.need(
@@ -300,9 +308,13 @@ def _dispatch(host, request):
                     w.need(all(files.get(a["id"])==a["file"] for a in plan["sources"]),
                            "plan file outside shoot")
                     producer_packet.inventory(private, packet, context)
-                editor = routing.runtime_receipt(
-                    host, allowed.get("editor_runs", {}).get(version), "editor", packet, pinned
-                )
+                runs = allowed.get("editor_runs")
+                w.need(isinstance(runs, dict) and isinstance(runs.get(version), str) and runs[version],
+                       f"missing catalog/{job}.json editor_runs[{version}]. Record the host-attested editor receipt")
+                ref = w.key(runs[version])
+                w.need((host/"trusted-runs"/(ref+".json")).is_file(),
+                       f"editor_runs[{version}] receipt unavailable at trusted-runs/{ref}.json")
+                editor = routing.runtime_receipt(host, ref, "editor", packet, pinned)
                 route_ref = {"packet_sha256": w.digest(packet), "editor": editor}
                 if research_review:
                     routing.distinct_reviewer(research_review, editor)
@@ -312,10 +324,17 @@ def _dispatch(host, request):
                         row.get("routing") == route_ref,
                         "old or changed editor route: create a reviewed new version",
                     )
+                def critic_receipt(event):
+                    ref = event.get("run_ref")
+                    receipt = routing.runtime_receipt(host,ref,"critic",packet,row["render_sha256"],editor)
+                    assigned = allowed.get("critic_runs",{})
+                    if version in assigned or "attestation_id" in routing.load_record(host/"trusted-runs",ref):
+                        w.need(assigned.get(version)==ref,
+                               f"catalog/{job}.json critic_runs[{version}] must match the review event")
+                    return receipt
+
                 if op == "review":
-                    critic = routing.runtime_receipt(
-                        host, e.get("run_ref"), "critic", packet, row["render_sha256"], editor
-                    )
+                    critic = critic_receipt(e)
                     routing.distinct_reviewer(research_review, critic)
                     if e.get("disposition") == "needs_changes":
                         trace = routing.load_record(host/"runner-traces",critic["trace_id"])
@@ -323,15 +342,16 @@ def _dispatch(host, request):
                     if e.get("disposition") == "pass" or e.get("verdict") == "pass-private-review":
                         routing.pass_trace(host, critic, row["render_sha256"])
                 if op == "deliver":
-                    pre = record(host / "trusted-events", w.key(row.get("critic_reference")))
+                    ref = w.key(row["critic_reference"])
+                    w.need((host/"trusted-events"/(ref+".json")).is_file(),
+                           f"critic_reference points to missing trusted-events/{ref}.json")
+                    pre = record(host / "trusted-events", ref)
                     w.need(
                         pre.get("op") == "review"
                         and row["events"].get(row["critic_reference"]) == w.digest(pre),
                         "review event drift",
                     )
-                    check = routing.runtime_receipt(
-                        host, pre.get("run_ref"), "critic", packet, row["render_sha256"], editor
-                    )
+                    check = critic_receipt(pre)
                     routing.distinct_reviewer(research_review, check)
                     routing.pass_trace(host, check, row["render_sha256"])
                     w.need(row.get("critic_run") == check, "reviewer run drift")

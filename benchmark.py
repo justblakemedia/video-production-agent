@@ -7,6 +7,18 @@ from review_state import text
 DIMENSIONS = ("emotion","story","rhythm","voice","b_roll","captions","branding","mix","cta","rights")
 
 
+# Each technical/creative trace check and each timestamped finding is mandatory.
+TRACE_MAP = {
+    "story": ("emotion", "story", "cta"),
+    "visuals": ("b_roll", "branding"),
+    "pacing": ("rhythm",),
+    "audio": ("voice", "mix"),
+    "text-accessibility": ("captions",),
+    "factual-alignment": ("story", "rights"),
+    "technical-integrity": ("mix", "captions"),
+}
+
+
 def creative(report, duration_ms):
     need(isinstance(report,dict) and set(report)==set(DIMENSIONS), "timecoded creative review required")
     reasons=set()

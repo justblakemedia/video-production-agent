@@ -107,12 +107,19 @@ def build(private, folder, row, plan, recheck):
     root.mkdir(exist_ok=True,mode=0o700)
     with tempfile.TemporaryDirectory(dir=root) as name:
         stage=Path(name)
+        profile = plan.get("export_profile","review-720")
+        width,height,_ = w.PROFILES[profile]
+        w.need((receipt["media"]["width"],receipt["media"]["height"]) == (width,height),
+               "unexpected export dimensions")
+        with tempfile.TemporaryDirectory(dir=stage) as probe:
+            layout = w.graphics(Path(probe),cuts,profile,w.brand.active(plan.get("brand_kit_sha256")))
+        w.need(layout == receipt.get("graphics"),"safe-zone or brand evidence drift")
         sheet=stage/"proof.jpg"
         stats=scan(mp4,frames,total,planned,sheet)
         report=dict(schema=1,state="needs_human_review",publication_authorized=False,
                     render_sha256=pin,receipt_sha256=row["render_receipt_sha256"],
                     version=row["version"],frames=frames,total_frames=total,fps=30,
-                    captions=captions,sheet_sha256=w.sha(sheet),**stats)
+                    graphics=layout,captions=captions,sheet_sha256=w.sha(sheet),**stats)
         report["evidence_id"]=w.digest(report)
         w.save(stage/"report.json",report)
         target=root/report["evidence_id"]

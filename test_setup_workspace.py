@@ -33,6 +33,8 @@ class Setup(unittest.TestCase):
             self.assertNotEqual(self.run_setup(home, "other").returncode, 0)
             self.assertEqual(json.loads(profile.read_text())["tenant"], "studio")
             self.assertFalse(any((home/"trusted-events").iterdir()))
+            self.assertTrue((home/"context/assets").is_dir())
+            self.assertTrue((home/"context/imports").is_dir())
             link = Path(tmp)/"alias"
             link.symlink_to(home)
             self.assertNotEqual(self.run_setup(link).returncode, 0)

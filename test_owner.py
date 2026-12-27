@@ -56,7 +56,7 @@ class Driver:
         yield (b"!" + data[1:]) if self.corrupt else data
 
 
-def setup_shoot(src, plan):
+def setup_shoot(src, plan, kit=None):
     import workspace as ws, drive_batch as batch, cut_engine as w
     import test_host_route as cases, test_research
     c = cases.Routes("test_plan_alone_does_not_offer_choices")
@@ -70,6 +70,9 @@ def setup_shoot(src, plan):
     c.create()
     test_research.stage(c)
     c.docs["analytics"]["owner"] = ws.CLIENT
+    if kit:
+        c.docs["brand"]["brand_kit_sha256"] = kit
+        plan["brand_kit_sha256"] = kit
     driver = Driver(src, {"generated-id-"+a["id"]:a for a in plan["sources"]})
     assets, files = {}, {}
     for key, a in driver.files.items():
@@ -235,9 +238,10 @@ def revision(c,version,prior=None):
                    work_id=job,role="private-editor",prior_version=prior,target_version=version,
                    prior_plan_sha256=old["plan_sha256"],prior_render_sha256=old["render_sha256"],
                    concept="place-first",source_reference="Generated test only",**decision["fields"])
+        event.update(operator=ws.OPERATOR, owner_request_sha256=w.digest(decision))
         c.save("trusted-events/t"+version,event)
-        req=dict(work_id=job,event_id="t"+version)
-        assert trim_candidate.trim(c.h,req)==trim_candidate.trim(c.h,req)
+        req=dict(op="stage-owner-request",work_id=job,version=prior,event_id="t"+version)
+        assert d.dispatch(c.h,req)==d.dispatch(c.h,req)
         c.p=d.record(c.j/"plans",version)
         c.cat=d.record(c.h/"catalog",job)
         c.sc["version"]=version
@@ -334,6 +338,66 @@ def login(url,home):
 
 
 class Review(unittest.TestCase):
+    def test_owner_request_requires_separate_event_and_exact_grant(self):
+        import cut_engine as w
+        from test_portable import invoke
+        with tempfile.TemporaryDirectory() as temp:
+            src = Path(temp)/"generated"
+            study(src)
+            host = start_operator(src)
+            self.addCleanup(stop,host)
+            job = host.stdout.readline().strip()
+            home = src.parent/"north"
+            self.assertEqual(host.stdout.readline().strip(),"v1")
+            prior = home/"state"/job/"v1.json"
+            original = prior.read_bytes()
+            for version, target, action in (("v1","v2","trim:1:1000"), ("v2","v3","restore"),
+                                             ("v3","v4","revise")):
+                app,url = launch(home)
+                try:
+                    cookie = login(url,home)
+                    data = json.loads(request(url,"state",cookie)[1])
+                    parent = data["jobs"][-1]["id"]
+                    status, body = request(url,"submit",cookie,dict(parent=parent,action=action))
+                    self.assertEqual(status.status,202)
+                finally:
+                    stop(app)
+                def stage():
+                    return invoke(home,home,"stage-owner-request",work_id=job,version=version,event_id="t"+target)
+                self.assertNotEqual(stage().returncode,0)
+                row = w.read(home/"state"/job/(version+".json"))
+                decision = w.read(home/"jobs"/job/"owner-requests"/(version+".json"))
+                self.assertEqual(w.digest(decision),json.loads(body)["id"])
+                path = home/"trusted-events"/("t"+target+".json")
+                event = dict(work_id=job,operator="operator-north",prior_version=version,target_version=target,
+                             concept=decision["concept"],prior_render_sha256=row["render_sha256"],
+                             prior_plan_sha256=row["plan_sha256"],role="private-editor",
+                             source_reference="Synthetic operator review",owner_request_sha256="0"*64,
+                             **decision["fields"])
+                event["op"] = {"v2":"stage-tail-trim","v3":"stage-restore-trim",
+                               "v4":"stage-revision-proposal"}[target]
+                w.save(path,event)
+                self.assertNotEqual(stage().returncode,0)
+                self.assertFalse((home/"jobs"/job/"plans"/(target+".json")).exists())
+                if target=="v4":
+                    event.update(owner_request_sha256=w.digest(decision), revision_brief="Review the opening shot.")
+                    w.save(path,event)
+                    grant = home/"owner-access.json"
+                    valid = w.read(grant)
+                    w.save(grant,dict(valid,expires=1))
+                    self.assertNotEqual(stage().returncode,0)
+                    w.save(grant,valid)
+                    result=stage()
+                    self.assertEqual(result.returncode,0,result.stderr)
+                    self.assertEqual(json.loads(result.stdout)["state"],"proposal_needs_editor")
+                    self.assertFalse((home/"state"/job/"v4.json").exists())
+                    self.assertFalse((home/"jobs"/job/"plans/v4.json").exists())
+                else:
+                    host.stdin.write(target+"\n")
+                    host.stdin.flush()
+                    self.assertEqual(host.stdout.readline().strip(),target)
+                self.assertEqual(prior.read_bytes(),original)
+
     def test_owner_playback_isolation_ranges_and_withdrawal(self):
         with tempfile.TemporaryDirectory() as temp:
             src=Path(temp)/"generated"

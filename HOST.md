@@ -21,6 +21,46 @@ See [local owner review](OWNER-REVIEW.md) for the scoped Python transfer driver,
 - **Intake**. Record, upload to one assigned raw folder and mark ready. Existing storage adapters must authenticate the owner, check the index and permissions before retrieval, stage only explicitly cleared originals under jobs/JOB/sources and verify bytes and metadata again afterward. For Drive, populate drive-batches and the signed-off shoot binding as in test_producer_packet.py. An exact occurrence plus a stable inventory and completion seal yields one derived job. Retry the same event idempotently. A duplicate hash, unknown rights, permission change or replacement requires reconciliation. No incoming webhook, OAuth, archive search, camera sync or background watcher is included.
 - **Catalog**. Pin the route snapshot under jobs/JOB/route/VERSION.json and its digest in catalog/JOB.json with client_id, mode private-owner, routing and versions. Use cut_engine.digest for JSON objects and cut_engine.sha for files. Immutable approvals live only under trusted-events. Revisions need their own route, reviewed brief, editor trace, plan and operator decision. See the isolated two-workspace test in test_portable.py for exact object structure. Its identities, summaries and decisions are artificial test data.
 
+## Brand approval
+
+Run [Stage 0](QUICKSTART.md#optional-stage-0-build-a-brand-kit) before assigning the brand revision. Check the approved wording against the source and verify asset rights. The preview digest covers the approved projection, effective font and local asset digests. Raw examples stay out of the assignment. After authenticating the owner's approval, the host stores exactly these fields in `trusted-events/EVENT.json` with the real scope and digest.
+
+```json
+{
+  "op": "approve-brand-kit", "operator": "operator-one", "tenant": "example",
+  "project": "example-review", "brand_kit_sha256": "DIGEST_FROM_PREVIEW",
+  "decision": "approve-private-review"
+}
+```
+
+Activate the event using the operator CLI. The immutable copy lives at `context/brand-kits/DIGEST/brand_kit.json`. Keep the existing `brand.voice` provenance and add `brand_kit_sha256` at the top level of the assigned brand object. Pin the updated object and route before sealing. The creative brief exposes the approved kit and the plan must repeat its digest. Removing the event or changing an approved asset holds the assignment. Use a new revision for any change.
+
+## Record a host-attested run
+
+The operator can use this helper for each isolated run. Only the host may invoke it. Have the host save the returned JSON object in `jobs/JOB/runner-outputs/RUN_ID.json` at 0600, up to 128 KiB. Treat that file as untrusted. Keep the runner away from the workspace. Independently authenticate the principal and observe isolation, actual reads and any required playback. Never promote a claim from a response into an event.
+
+The host records a separate immutable `trusted-events/ATTESTATION_EVENT_ID.json`. Supply exactly these fields. Compute JSON digests with `cut_engine.digest` and raw MP4 hashes with `cut_engine.sha`.
+
+| Fields | Required value |
+| --- | --- |
+| `op`, `operator`, `work_id`, `version` | `attest-run`, profile operator, assigned job and exact version |
+| `role`, `principal`, `run_id`, `trace_id`, `isolated_context` | Role below, verified identity, unique run and trace IDs, boolean true |
+| `route_sha256`, `output_sha256`, `artifact_sha256` | Digests of the returned route packet, saved runner output and reviewed artifact |
+| `skill_reads`, `context_reads` | Observed skill key to Git blob and input kind to JSON digest. Compare against the role packet and inputs. Missing observations block the run. |
+| `playback` for critic only | Object with `continuous_sound_on`, `muted_opening`, `phone_size` and `decoded_full_export` all observed true |
+
+| Role | Artifact | Runner output |
+| --- | --- | --- |
+| `research` (brief reviewer) | Route's `research_sha256` | `work_id`, `version`, `decision` of `pass` and `dimensions` mapping source, goal, scope, voice and limitations to `PASS`. For `revise` supply a `correction` of up to 240 characters. On a corrected brief include `resolves` with the prior receipt digest. |
+| `editor` | Plan digest | Exact proposed plan. The helper stores the immutable plan for this version. |
+| `critic` | Current pending MP4 SHA-256 | Only `dimensions`, `creative`, `verdict` and `render_sha256` as defined in [the review contract](skills/review/SKILL.md). For a correction supply only `revision_notes`, a list of one to eight objects with integer `at_ms` and a `reason` of up to 240 characters. |
+
+```sh
+python3 host_receipt.py ATTESTATION_EVENT_ID
+```
+
+The helper labels its result `host-attested-not-identity-certified`. It writes `runner-traces/TRACE_ID.json` and `trusted-runs/RUN_ID.json`, then updates `catalog/JOB.json` under the version's `research_runs` list, `editor_runs` or `critic_runs` reference. Retry the same event after an interrupted write. Conflicting artifacts hold. Preserve the attestation for later checks. A separate trusted `review` event must name the critic's `run_ref` and the exact export. Owner delivery still requires a separate decision. See [the simulated walkthrough](test_drive_intake.py) for record shapes.
+
 ## Ordered workflow
 
 Pass one small JSON object on stdin. No path or identity fields are accepted in a request.
@@ -37,6 +77,8 @@ printf '%s\n' '{"op":"route","work_id":"example","version":"v1"}' | /usr/bin/pyt
 4. Use [inspect-export](PRODUCTION-READINESS.md) for frame and audio diagnostics. A different critic must watch and hear the actual file. Compare [the rubric](BENCHMARK.md) with host evidence and submit review. A correction binds the exact export and timestamped notes. Resolve it in a new revision, up to two retries. A rights hold can always block an existing artifact. A positive verdict plus owner authorization permits deliver to the local owner directory only. It never authorizes distribution. Withdrawal blocks future operations but cannot recall existing copies.
 
 ## Delivery history
+
+Use `history` with the exact job and version for current dispatcher records. `cut_engine.py verify-history RENDER_DIR TRUSTED_MP4_SHA256` is a lab-only check for generated exports. For older private jobs keep the original pinned verifier available. A new edit always gets a new version.
 
 A successful private `deliver` commits the verified cut record and digest with the version row after local MP4 readback. Save its `deliverable_ref` for future approved use. When projecting a new analytics revision, supply up to 60 distinct references as `deliverables=[ref]` to `research.project`. The brief checks each assigned version and digest. A rights hold, interrupted write or changed record blocks reuse. Keep the old analytics revision and original verifier for historical jobs. Never backfill a missing delivery time from a file timestamp.
 

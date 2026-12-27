@@ -3,9 +3,10 @@
 import workspace
 
 
-import argparse, fcntl, json, math, os, re, shutil, subprocess, sys, tempfile
+import argparse, fcntl, hashlib, io, json, math, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 import editorial
+import brand_bootstrap as brand
 import joblog
 from common import file_digest as sha, json_digest as digest, need, run
 from PIL import Image, ImageDraw
@@ -304,24 +305,113 @@ def ass_time(t):
     return "%d:%02d:%02d.%02d" % (n // 360000, (n // 6000) % 60, (n // 100) % 60, n % 100)
 
 
-def captions(path, items):
-    header = """[Script Info]
+def ass_color(rgb):
+    return "&H00" + (rgb[5:7] + rgb[3:5] + rgb[1:3]).upper()
+
+
+def captions(path, items, style=None, overlay=""):
+    style = style or brand.active(None)
+    palette = style["visual"]["palette"]
+    primary, highlight, pill = [ass_color(palette[k]) for k in ("text","highlight","pill")]
+    margin = {"lower":480, "center":560}[style["visual"]["preset"]]
+    font = style["font"]
+    bold = 0 if style["font_sha256"] else -1
+    header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: 720
 PlayResY: 1280
+ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Speech,DejaVu Sans,34,&H00FFFFFF,&H000000FF,&H001B2016,&H001B2016,-1,0,0,0,100,100,0,0,3,2,0,2,85,100,260,1
+Style: Speech,{font},34,{primary},{highlight},{pill},{pill},{bold},0,0,0,100,100,0,0,3,4,0,2,72,144,{margin},1
+Style: Title,{font},38,{highlight},{primary},{pill},{pill},{bold},0,0,0,100,100,0,0,3,6,0,8,72,144,296,1
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
+    def dialogue(name, start, end, text):
+        need(text.strip() and not set("{}\\").intersection(text)
+             and all(ch == "\n" or ch.isprintable() for ch in text), "unsafe ASS text")
+        return (f"Dialogue: 0,{ass_time(start)},{ass_time(end)},{name},,0,0,0,,"
+                + text.replace("\n", r"\N") + "\n")
+
+    if overlay:
+        header += dialogue("Title", 0, 100, overlay)
     for c in items:
-        header += (
-            f" Dialogue: 0,{ass_time(c['in'])},{ass_time(c['out'])},Speech,,0,0,0,,".lstrip()
-            + c["text"].replace("\n", r"\N")
-            + "\n"
-        )
-    path.write_text(header)
+        header += dialogue(c.get("_probe_style","Speech"), c["in"], c["out"], c["text"])
+    path.write_text(header, encoding="utf-8")
+
+
+def safe_rect(width, height):
+    # Half-open pixel coordinates. Reserve 16% total on the right for controls.
+    need(width*16 == height*9, "Reels needs a 9:16 export")
+    crop_top = (height - width*5//4)//2
+    return [math.ceil(width*6/100), max(math.ceil(height*14/100),crop_top),
+            width*84//100, min(height*65//100,height-crop_top)]
+
+
+def graphics(work, cuts, profile, style):
+    """Measure actual libass alpha, including line wrap and pills, on the output grid."""
+    width, height, _ = PROFILES[profile]
+    safe = safe_rect(width,height)
+    layers, probes = [], []
+    assets = workspace.HOME/"context/assets"
+    if style["font_sha256"]:
+        fonts = work/"fonts"
+        fonts.mkdir(mode=0o700)
+        path = assets/style["visual"]["font"]
+        copy = fonts/("face"+path.suffix.lower())
+        shutil.copyfile(path,copy)
+        need(sha(copy)==style["font_sha256"], "brand font drift")
+    if style["logo_sha256"]:
+        data = (assets/style["visual"]["logo"]).read_bytes()
+        need(hashlib.sha256(data).hexdigest()==style["logo_sha256"], "logo drift")
+        with Image.open(io.BytesIO(data),formats=["PNG"]) as src:
+            mark = src.convert("RGBA")
+        mark.thumbnail((width//5,height//20))
+        need(mark.getchannel("A").getbbox(), "empty brand logo")
+        x = width//10 if style["visual"]["placement"]=="top-left" else width*4//5-mark.width
+        y = height*16//100
+        layer = Image.new("RGBA",(width,height))
+        layer.paste(mark,(x,y))
+        layer.save(work/"logo.png")
+        layers.append(dict(kind="logo",box=[x,y,x+mark.width,y+mark.height]))
+    for index, cut_item in enumerate(cuts):
+        items = cut_item.get("captions",[])
+        title = cut_item["overlay"]
+        if not items and not title:
+            continue
+        # Never carry a caller-supplied ASS style or override through to the worker.
+        clean = [{k:item[k] for k in ("in","out","text")} for item in items]
+        captions(work/f"captions-{index}.ass",clean,style,title)
+        labels = ([("Title",title)] if title else []) + [("Speech",item["text"]) for item in clean]
+        for kind, text in labels:
+            n = len(probes)
+            probes.append({"in":n, "out":n+1, "text":text, "_probe_style":kind})
+            layers.append(dict(kind="overlay" if kind=="Title" else "caption",cut=index))
+    if probes:
+        need(len(probes)<=205,"graphics budget exceeded")
+        captions(work/"bounds.ass",probes,style)
+        vf = "ass=bounds.ass:alpha=1" + (":fontsdir=fonts" if style["font_sha256"] else "")
+        result = subprocess.run(["ffmpeg","-nostdin","-hide_banner","-nostats","-filter_threads","1",
+            "-f","lavfi","-i",f"color=black@0:s={width}x{height}:r=1:d={len(probes)},format=rgba",
+            "-vf",vf+",alphaextract,bbox=min_val=1","-threads","1","-f","null","-"],
+            cwd=work,check=True,capture_output=True,timeout=45)
+        boxes = re.findall(rb" x1:(\d+) x2:(\d+) y1:(\d+) y2:(\d+)",result.stderr)
+        need(len(boxes)==len(probes),"missing safe-zone text measurement")
+        for layer, coords in zip(layers[-len(probes):], boxes, strict=True):
+            x1,x2,y1,y2 = map(int,coords)
+            layer["box"] = [x1,y1,x2+1,y2+1]
+            # Titles, captions and logos occupy disjoint vertical bands.
+            if layer["kind"]=="overlay":
+                need(y1>=height*22//100 and y2<height*38//100, "overlay outside safe band")
+            else:
+                need(y1>=height*38//100,"caption outside safe band")
+    for layer in layers:
+        left,top,right,bottom = layer["box"]
+        need(safe[0]<=left<right<=safe[2] and safe[1]<=top<bottom<=safe[3],
+             "graphic outside Reels safe zone. Shorten or split the text")
+    return dict(safe_rect=safe, grid_4_5=[0,safe[1],width,height-safe[1]],
+                right_reserved_pct=16, layers=layers, style_sha256=digest(style))
 
 
 def audio_lengths(cuts):
@@ -403,8 +493,6 @@ def packet_integrity(path, total_frames):
 def cut(work, i, b, p, samples, frames, profile="review-720"):
     width, height, crf = PROFILES[profile]
     d = b["out"] - b["in"]
-    t = work / f"line-{i}.txt"
-    t.write_text(b["overlay"])
     # Preserve the entire frame by default. Center crop requires the editor's specific approval.
     dims = f"{width}:{height}"
     fill = f"scale={dims}:force_original_aspect_ratio=increase,crop={dims}"
@@ -415,13 +503,12 @@ def cut(work, i, b, p, samples, frames, profile="review-720"):
     if b.get("framing") == "food-detail":
         layout = "crop=trunc(iw*0.46/2)*2:trunc(ih*0.44/2)*2:(iw-ow)/2:ih-oh," + fill
     vf = layout + ",setsar=1,fps=30,format=yuv420p"
-    if b["overlay"]:
-        size, spacing, x, y, border = (round(n * width / 720) for n in (38, 5, 68, 220, 13))
-        vf += f",drawtext=font='DejaVu Sans':textfile={t.name}:expansion=none:fontsize={size}:fontcolor=white:line_spacing={spacing}:x={x}:y={y}:box=1:boxcolor=0x142017@0.90:boxborderw={border}"
-    if b.get("captions"):
-        c = work / f"captions-{i}.ass"
-        captions(c, b["captions"])
-        vf += f",ass={c.name}"
+    if (work/"logo.png").is_file():
+        vf += "[base];movie=logo.png:dec_threads=1[mark];[base][mark]overlay=0:0"
+    if b["overlay"] or b.get("captions"):
+        vf += f",ass=captions-{i}.ass"
+        if (work/"fonts").is_dir():
+            vf += ":fontsdir=fonts"
     hold = b.get("hold_last", 0)
     # The renderer may extend the final picture by less than a frame to contain
     # the exact approved audio slice. Never select an extra source image.
@@ -605,7 +692,7 @@ def refuse_old_rerender(out, ref, plan, selection):
             and read(sp) == selection
         ):
             raise ValueError(
-                "identical job already rendered by another engine: use verify-history with its trusted SHA or pin the original engine; for a new edit start a new plan version"
+                "identical job already rendered by another engine: pin the original verifier for history or prepare a new revision"
             )
 
 
@@ -661,7 +748,7 @@ def scene_environment():
     for face in ("DejaVu Sans", "DejaVu Sans:style=Bold"):
         path = run("fc-match", "-f", "%{file}", face).decode()
         fonts[face] = sha(path)
-    return digest(dict(engine=engine_stamp(), ffmpeg=run("ffmpeg", "-version").decode(),
+    return digest(dict(engine=engine_stamp(), brand=sha(brand.__file__), ffmpeg=run("ffmpeg", "-version").decode(),
                        fonts=fonts, pix_fmt="yuv420p", fps=30, pcm="s16le/48000/stereo"))
 
 
@@ -768,6 +855,8 @@ def render(plan, selection, root, out, proof=False, fixture_mode=False, *, cache
         refuse_old_rerender(out, ref, plan, selection)
         with tempfile.TemporaryDirectory(dir=out) as tmp:
             w = Path(tmp)
+            style = brand.active(plan.get("brand_kit_sha256"))
+            layout = graphics(w, c["cuts"], profile, style)
             sizes, frames = audio_lengths(c["cuts"])
             scenes = []
             phase = 0
@@ -912,12 +1001,15 @@ def render(plan, selection, root, out, proof=False, fixture_mode=False, *, cache
                 *w.glob("s*.mp4"),
                 *w.glob("pcm-*.raw"),
                 w / "sound.raw",
-                *w.glob("line-*.txt"),
+                *w.glob("bounds.ass"),
+                *w.glob("logo.png"),
                 *w.glob("captions-*.ass"),
                 *w.glob("f*.jpg"),
                 w / "list.txt",
             ]:
                 file.unlink()
+            if (w/"fonts").exists():
+                shutil.rmtree(w/"fonts")
             save(w / "plan.json", plan)
             save(w / "selection.json", selection)
             save(w / "edit-list.json", cutlist)
@@ -930,6 +1022,7 @@ def render(plan, selection, root, out, proof=False, fixture_mode=False, *, cache
                     "engine": engine_stamp(),
                     "source_sha256": source_sha,
                     "audio_timeline": audio_timeline,
+                    "graphics": layout,
                     "export_profile": profile,
                     **({"scenes": scenes} if scenes else {}),
                     "media": info,

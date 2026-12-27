@@ -45,7 +45,7 @@ def prerequisites():
             missing.append(tool)
     if "ffmpeg" not in missing:
         for flag, required in (("-encoders", ("libx264", "aac", "libwebp")),
-                               ("-filters", ("ass", "drawtext"))):
+                               ("-filters", ("ass", "drawtext", "bbox", "alphaextract", "movie", "overlay"))):
             rows = output("ffmpeg", "-hide_banner", flag).splitlines()
             names = {line.split()[1] for line in rows if len(line.split()) > 1}
             missing.extend("ffmpeg "+name for name in required if name not in names)
@@ -78,7 +78,7 @@ def bootstrap(profile):
          "use a fresh directory or the existing private profile with mode 0600")
     import workspace
     workspace.bind(home)
-    for name in (*workspace.TREES, "context/objects"):
+    for name in (*workspace.TREES, "context/objects", "context/assets", "context/imports"):
         (home/name).mkdir(mode=0o700, exist_ok=True)
 
 

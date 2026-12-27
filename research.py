@@ -151,7 +151,12 @@ def build(route, docs, *, host=workspace.HOME):
                            retention=None, attribution="unknown"))
     w.need(set(tags) <= keys, "creative tags lack exact post evidence")
     ledger.extend(assigned_deliveries(host, a.get("deliverables", [])))
-    return dict(schema=1, author=w.key(s.get("author")), business=s["business"], voice={
+    kit = {}
+    if route.get("brand_kit_sha256"):
+        approved = w.brand.active(route["brand_kit_sha256"])
+        kit["brand_kit"] = dict(voice=approved["voice"],visual=approved["visual"],
+                                sha256=route["brand_kit_sha256"])
+    return dict(**kit, schema=1, author=w.key(s.get("author")), business=s["business"], voice={
         k: voice[k] for k in ("source_ref","revision","direction","avoid")},
         audience=s["audience"], goal=goal, hypothesis=s["hypothesis"], next_check=s["check"],
         evidence=dict(feed=a["source_ref"], revision=a["revision"], checked=report["checked"],

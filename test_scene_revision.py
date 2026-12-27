@@ -238,11 +238,17 @@ class Revision(unittest.TestCase):
         self.assertEqual(w.read(folder/"report.json"),proof)
         self.assertEqual(proof["frames"],[0,5,6,35,36,44,45,74,75,104,105,128])
         self.assertEqual([(c["start_frame"],c["end_frame_exclusive"]) for c in proof["captions"]],[(6,36)])
+        self.assertEqual(proof["graphics"]["safe_rect"], [44,190,604,832])
+        self.assertEqual(proof["graphics"], self.receipt("a")["graphics"])
         # Independent pixel readback. Text is the only bright object on this black shot.
         pixels=w.run("ffmpeg","-v","error","-i",str(self.render("a")/"draft.mp4"),
-                     "-vf","crop=640:200:40:900,scale=160:50","-frames:v","45",
+                     "-vf","crop=560:200:44:632,scale=160:50","-frames:v","45",
                      "-pix_fmt","gray","-f","rawvideo","-")
         self.assertEqual([n for n in range(45) if max(pixels[n*8000:(n+1)*8000])>100],list(range(6,36)))
+        forbidden=w.run("ffmpeg","-v","error","-i",str(self.render("a")/"draft.mp4"),
+                        "-vf","drawbox=x=44:y=190:w=560:h=642:color=black:t=fill,scale=360:640",
+                        "-frames:v","45","-pix_fmt","gray","-f","rawvideo","-")
+        self.assertLess(max(forbidden),60)
         flags={(e["kind"],e["planned"]) for e in proof["intervals"]}
         self.assertTrue({("black",False),("silence",False),("freeze",False),
                          ("silence",True),("freeze",True)} <= flags,proof["intervals"])

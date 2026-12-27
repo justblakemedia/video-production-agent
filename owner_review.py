@@ -43,6 +43,19 @@ def previews(path, frames):
             "-wave.json":dict(peaks=peaks,frames=frames)}
 
 
+def request_options(private, plan, concept):
+    result = {"keep":("Keep for review",{}), "revise":("Request an editorial revision",{})}
+    if plan.get("export_profile","review-720")!="review-720":
+        return result
+    if plan.get("trim_edit"):
+        for path in (private/"trim-receipts").glob("*.json"):
+            record = w.read(path)
+            if record["event_sha256"]==plan["trim_edit"] and record["trim_tail_ms"]:
+                result["restore"] = ("Request original timing",dict(trim_event_id=w.key(path.stem)))
+                return result
+    return {**result, **ui.tail_options(plan,concept,"private-owner")}
+
+
 class Owner(ui.Session):
     def __init__(self):
         self.root = d.root_ok(ws.HOME)
@@ -137,16 +150,7 @@ class Owner(ui.Session):
         self.plan, self.concept = plan, concept
 
     def options(self):
-        result = {"keep":("Keep for review",{})}
-        if self.plan.get("export_profile","review-720")!="review-720":
-            return result
-        if self.plan.get("trim_edit"):
-            for path in (self.private/"trim-receipts").glob("*.json"):
-                record = w.read(path)
-                if record["event_sha256"]==self.plan["trim_edit"] and record["trim_tail_ms"]:
-                    result["restore"] = ("Request original timing",dict(trim_event_id=w.key(path.stem)))
-                    return result
-        return {**result, **ui.tail_options(self.plan,self.concept,"private-owner")}
+        return request_options(self.private, self.plan, self.concept)
 
     def state(self):
         last = self.jobs[-1]

@@ -26,8 +26,27 @@ class Intake(unittest.TestCase):
             src = base/"generated"
             test_owner.study(src)
             home = test_portable.profile(base, "north")
+            (home/"context/imports").mkdir(parents=True)
+            (home/"trusted-events").mkdir()
+            (home/"context/imports/captions.txt").write_text("Paper studies. Paper shapes.")
+            def brand(*args):
+                return json.loads(subprocess.check_output(
+                    [sys.executable,HERE/"brand_bootstrap.py",*args],
+                    env=dict(os.environ,CUTDESK_HOME=str(home)),text=True))
+            brand("draft","--posts","captions.txt")
+            draft = w.read(home/"context/brand_kit.json")
+            draft["visual"]["preset"] = "center"
+            draft["voice"]["tone"] = "Direct"
+            w.save(home/"context/brand_kit.json",draft)
+            kit = brand("preview")["brand_kit_sha256"]
+            w.save(home/"trusted-events/brand.json",dict(op="approve-brand-kit",operator="operator-north",
+                tenant="north",project="studio-north",brand_kit_sha256=kit,decision="approve-private-review"))
+            brand("activate","brand")
             with patch.object(workspace, "HOME", home):
-                c, driver = test_owner.setup_shoot(src, w.read(src/"study.json"))
+                c, driver = test_owner.setup_shoot(src, w.read(src/"study.json"),kit)
+            # setup_shoot leaves an uncatalogued template. Start with no operator plan.
+            self.assertFalse(c.cat["versions"])
+            (c.j/"plans/v1.json").unlink()
             drop = home/"intake"/"shoot"
             files = drop/"files"
             drop.mkdir(parents=True)
@@ -75,7 +94,7 @@ class Intake(unittest.TestCase):
             self.assertEqual(result["manifest_sha256"], candidate["manifest_sha256"])
             self.assertEqual(result, cli(*stage))
             self.assertEqual(result["verified_sources"], 3)
-            self.assertFalse(any((home/"trusted-events").iterdir()))
+            self.assertEqual([p.stem for p in (home/"trusted-events").iterdir()],["brand"])
 
             def dispatch(op, ok=True, **fields):
                 r = test_portable.invoke(home, home, op, work_id=c.job, version="v1", **fields)
@@ -88,17 +107,15 @@ class Intake(unittest.TestCase):
 
             dispatch("inspect-drive-sources", False)
             packet = dispatch("route")
-            c.receipt(packet, "research", packet["research_sha256"], "qc", "researcher", "run-qc")
-            trace = w.read(home/"runner-traces/tr-qc.json")
-            trace["research_checks"] = dict(work_id=c.job, version="v1", decision="pass",
-                dimensions=dict.fromkeys(("source","goal","scope","voice","limitations"),"PASS"))
-            c.save("runner-traces/tr-qc", trace)
-            run = w.read(home/"trusted-runs/qc.json")
-            c.save("trusted-runs/qc", dict(run, trace_sha256=w.digest(trace)))
-            c.cat["research_runs"]["v1"] = ["qc"]
-            c.save("catalog/"+c.job, c.cat)
+            self.assertEqual(packet["visual_style"],"approved-kit-pending-export-check")
+            self.record_run(c,packet,"research",packet["research_sha256"],
+                            dict(work_id=c.job,version="v1",decision="pass",dimensions=dict.fromkeys(
+                                ("source","goal","scope","voice","limitations"),"PASS")))
             inspected = dispatch("inspect-drive-sources")
             self.assertEqual(inspected["stills"], 9)
+            brief = w.read(c.j/"producer-packets"/inspected["packet_sha256"]/"packet.json")["creative_brief"]
+            self.assertEqual(brief["brand_kit"]["voice"]["tone"],"Direct")
+            self.assertNotIn("Paper studies.",json.dumps(brief))
             self.assertEqual(inspected, dispatch("inspect-drive-sources"))
             self.exercise_delivery(home, c, packet, dispatch)
             for entry in home.rglob("*"):
@@ -109,6 +126,48 @@ class Intake(unittest.TestCase):
             cli(*stage, ok=False)
             self.assertFalse((home/"drive-batches"/(c.job+".json")).exists())
             dispatch("inspect-drive-sources", False)
+
+    def record_run(self, c, packet, role, artifact, output, playback=None):
+        """Synthetic host only. The CLI may never manufacture these observations."""
+        folder = c.j/"runner-outputs"
+        folder.mkdir(exist_ok=True)
+        path = folder/(role+".json")
+        w.save(path, output)
+        event = dict(op="attest-run", operator="operator-north", work_id=c.job, version="v1",
+                     role=role, principal="synthetic-"+role, run_id=role, trace_id="trace-"+role,
+                     isolated_context=True, route_sha256=w.digest(packet), artifact_sha256=artifact,
+                     output_sha256=w.digest(output),
+                     skill_reads={k:v["blob"] for k,v in packet["role_packets"][role].items()},
+                     context_reads={k:v["sha256"] for k,v in packet["inputs"].items()})
+        if playback is not None:
+            event["playback"] = playback
+        auth = c.h/"trusted-events"/("attest-"+role+".json")
+        def run(ok=False):
+            before = {p.name:w.sha(p) for p in auth.parent.iterdir()}
+            r = subprocess.run([sys.executable,HERE/"host_receipt.py","attest-"+role],
+                    env=dict(os.environ,CUTDESK_HOME=str(c.h)),text=True,capture_output=True)
+            self.assertEqual(r.returncode==0,ok,r.stdout+r.stderr)
+            self.assertEqual(before,{p.name:w.sha(p) for p in auth.parent.iterdir()})
+            result = json.loads(r.stdout)
+            self.assertFalse(result["publication_authorized"])
+            return result
+        run()
+        for bad in [dict(skill_reads={}),dict(isolated_context=False),dict(output_sha256="f"*64),
+                    *([dict(principal="synthetic-editor"), dict(playback={})] if role=="critic" else [])]:
+            w.save(auth,dict(event,**bad))
+            run()
+            self.assertFalse((c.h/f"trusted-runs/{role}.json").exists())
+            self.assertFalse((c.h/f"runner-traces/trace-{role}.json").exists())
+        w.save(auth,event)
+        result = run(True)
+        self.assertEqual(result["state"],"host-attested-not-identity-certified")
+        self.assertEqual(result,run(True))
+        original = (c.h/f"trusted-runs/{role}.json").read_bytes()
+        w.save(auth,dict(event, principal="substitution"))
+        run()
+        self.assertEqual(original,(c.h/f"trusted-runs/{role}.json").read_bytes())
+        w.save(auth,event)
+        c.cat = w.read(c.h/"catalog"/(c.job+".json"))
 
     def exercise_delivery(self, home, c, packet, dispatch):
         """Only the synthetic host in this test can issue these simulated decisions."""
@@ -134,16 +193,13 @@ class Intake(unittest.TestCase):
         plan["observations"][0].pop("audio_observation")
         plan.update(research_sha256=packet["research_sha256"], transcript_sha256=cue["transcript_sha256"])
         pin = w.digest(plan)
-        w.save(c.j/"plans/v1.json", plan)
-        c.cat["versions"]["v1"] = pin
-        c.cat["editor_runs"]["v1"] = "editor"
-        c.receipt(packet, "editor", pin, "editor", "synthetic-editor", "edit-run")
-        c.save("catalog/"+c.job, c.cat)
+        self.record_run(c,packet,"editor",pin,plan)
         w.save(path, dict(transcript, reviewed=False, review_reference=None))
         dispatch("prepare", False)
         w.save(path, transcript)
         self.assertEqual(len(dispatch("prepare")["choices"]), 3)
-        self.assertFalse(any((home/"trusted-events").iterdir()))
+        self.assertEqual({p.stem for p in (home/"trusted-events").iterdir()},
+                         {"brand","attest-editor","attest-research"})
 
         def event(op, **fields):
             c.save("trusted-events/"+op, dict(work_id=c.job, version="v1", op=op, plan_sha256=pin, **fields))
@@ -153,13 +209,31 @@ class Intake(unittest.TestCase):
                        concept="place-first", decision="select-for-private-draft",
                        source_reference="synthetic selection only"))
         sha = result["render_sha256"]
+        layers = dispatch("inspect-export")["graphics"]["layers"]
+        self.assertLess(next(layer["box"][3] for layer in layers if layer["kind"]=="caption"),740)
         checks = dict(render_sha256=sha, continuous_sound_on=True, muted_opening=True, phone_size=True,
                       decoded_full_export=True, verdict="READY FOR OWNER REVIEW", creative=findings(),
                       dimensions=dict.fromkeys(("story","visuals","pacing","audio","text-accessibility",
                                                 "factual-alignment","technical-integrity"), "PASS"))
-        c.receipt(packet, "critic", sha, "critic", "synthetic-critic", "critic-run", checks)
+        playback = {k:checks.pop(k) for k in
+                    ("continuous_sound_on","muted_opening","phone_size","decoded_full_export")}
+        self.record_run(c,packet,"critic",sha,checks,playback)
+        self.assertEqual(dispatch("history")["state"],"awaiting_critic")
+        original = w.read(home/"catalog"/(c.job+".json"))
+        c.save("catalog/"+c.job,dict(original,critic_runs={"v1":"other"}))
+        c.save("trusted-events/review",dict(work_id=c.job,op="review",version="v1",plan_sha256=pin,
+               render_sha256=sha,role="independent-critic",disposition="pass",
+               run_ref="critic",evidence=["Simulated test only"]))
+        dispatch("review",False,event_id="review")
+        c.save("catalog/"+c.job,original)
         event("review", render_sha256=sha, role="independent-critic", disposition="pass",
               run_ref="critic", evidence=["Simulated test only"])
+        c.save("catalog/"+c.job,dict(original,critic_runs={}))
+        c.save("trusted-events/deliver",dict(work_id=c.job,op="deliver",version="v1",plan_sha256=pin,
+               render_sha256=sha,role="private-owner",destination="owner-private-review"))
+        dispatch("deliver",False,event_id="deliver")
+        self.assertFalse((c.j/"delivery").exists())
+        c.save("catalog/"+c.job,original)
         done = event("deliver", render_sha256=sha, role="private-owner", destination="owner-private-review")
         self.assertEqual(done, dispatch("deliver", event_id="deliver"))
         self.assertEqual(w.sha(c.j/"delivery"/(sha+".mp4")), sha)

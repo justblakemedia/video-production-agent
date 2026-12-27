@@ -7,6 +7,7 @@ import hashlib, json, re, time
 from pathlib import Path
 import cut_engine as w
 import research
+import benchmark
 
 ROOT = Path(__file__).resolve().parent
 LIB = json.loads((ROOT/"roles.json").read_text())
@@ -79,6 +80,12 @@ def route(host,job,ver,catalog):
         "skill_state":"read-by-router-not-run","music_state":"not-requested" if not optional else "dry-run-only-no-provider-grant",
         "visual_style":"documented-reference-not-render-verified" if "video-style" in refs else "default-review-proxy-not-brand-approved",
         "channel_treatment":"plan-only-inspect-export-to-verify","provider_called":False,"publication_authorized":False}
+    if "brand_kit_sha256" in records["brand"]:
+        pin = records["brand"]["brand_kit_sha256"]
+        w.need(pin, "missing approved brand kit digest")
+        w.brand.active(pin)
+        receipt["brand_kit_sha256"] = pin
+        receipt["visual_style"] = "approved-kit-pending-export-check"
     creative = research.build(receipt, records, host=host)
     if creative:
         receipt["research_sha256"] = w.digest(creative)
@@ -87,6 +94,8 @@ def route(host,job,ver,catalog):
 
 def match_plan(plan,packet,records):
     research.match(plan, packet)
+    w.need(plan.get("brand_kit_sha256")==packet.get("brand_kit_sha256"),
+           "plan must match the assigned brand kit")
     if not workspace.LAB:
         w.need(plan.get("usage")=="review", "owner review only")
     w.need((plan["client"],plan["intent"],plan["platform"])==(CLIENT,packet["intent"],packet["platform"]),"plan routes to different client, intent or platform")
@@ -119,6 +128,10 @@ def runtime_receipt(host,rid,role,packet,artifact,editor=None):
     traceid=w.key(r["trace_id"]);tr=load_record(host/"runner-traces",traceid)
     w.need(r.get("trace_sha256")==w.digest(tr) and tr.get("issuer")=="private-host-adapter" and tr.get("role")==role and tr.get("run_id")==run and tr.get("principal")==subject and tr.get("route_sha256")==r["route_sha256"] and tr.get("artifact_sha256")==artifact,"independent trace binding mismatch")
     w.need(tr.get("skill_reads")==required and tr.get("context_reads")==r["observed_context_reads"],"trace lacks required reads")
+    if "attestation_id" in r:
+        event = load_record(host/"trusted-events",r["attestation_id"])
+        w.need(w.digest(event) == r.get("attestation_sha256") == tr.get("attestation_sha256"),
+               "host run attestation changed or withdrawn")
     if editor:
         w.need(traceid!=editor["trace_id"],"independent trace required")
         w.need(subject!=editor["principal"] and run!=editor["run_id"],"independent critic principal and run required")
@@ -126,8 +139,12 @@ def runtime_receipt(host,rid,role,packet,artifact,editor=None):
 
 def pass_trace(host,receipt,render):
     t=load_record(host/"runner-traces",receipt["trace_id"])
-    required={"story","visuals","pacing","audio","text-accessibility","factual-alignment","technical-integrity"}
-    checks=t.get("export_checks",{});dims=checks.get("dimensions",{})
+    pass_checks(t.get("export_checks",{}),render)
+
+
+def pass_checks(checks, render):
+    required=set(benchmark.TRACE_MAP)
+    dims=checks.get("dimensions",{})
     w.need(checks.get("render_sha256")==render and set(dims)==required and all(dims[k]=="PASS" for k in dims)
            and checks.get("continuous_sound_on") is True and checks.get("muted_opening") is True
            and checks.get("phone_size") is True and checks.get("decoded_full_export") is True

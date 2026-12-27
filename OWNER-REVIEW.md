@@ -71,6 +71,21 @@ The owner page uses single byte ranges and checks the complete MP4 hash on the s
 
 For the latest version only, one decision goes to `jobs/JOB/owner-requests/VERSION.json`. A repeat returns the same digest. A conflicting request is refused. The record includes the exact version, MP4, access grant digest, operator, concept, action and proposed fields. It is **untrusted editorial input**. It never enters `trusted-events` automatically.
 
-Verify the recorded scope against current authority. For a requested trim, inspect the retained source interval and independently authorize the matching `stage-tail-trim` event. For restore, verify the original trim receipt and authorize `stage-restore-trim`. Follow the existing `trim_candidate.py` and `revise` path with a new route, reviewed evidence, editor record, explicit selection and independent critique. Keep requests require no render and confer no approval. Issue a new review grant only for the exact permitted versions.
+Verify the current grant, selected concept, original plan and export. Authenticate the operator decision separately. The host records a trusted event with `op`, `operator`, `work_id`, `prior_version`, unused `target_version`, `prior_plan_sha256`, `prior_render_sha256`, `concept`, `role` of `private-editor`, an independent `source_reference` and `owner_request_sha256` computed with `cut_engine.digest` on the complete request.
+
+| Owner choice | Event and additional fields | Result |
+| --- | --- | --- |
+| Trim | `stage-tail-trim`. Verify the retained interval independently. Include `cut_index`, `asset`, `source_in_ms`, `source_out_ms`, `trim_tail_ms` and `retained_observation` at the top level. | Staged rough plan and trim receipt |
+| Restore | `stage-restore-trim`. Verify the original receipt and include `trim_event_id`. | Staged rough plan with restored timing |
+| Editorial revision | `stage-revision-proposal`. Supply the operator's `revision_brief` of up to 480 characters. | Only `jobs/JOB/revision-proposals/TARGET.json` for the editor |
+| Keep | No event or staging | No edit or approval |
+
+While the grant is current, run this with the **reviewed version** and the host event ID. Replace the placeholders with actual values.
+
+```sh
+printf '%s\n' '{"op":"stage-owner-request","work_id":"JOB","version":"v1","event_id":"OPERATOR_EVENT"}' | python3 dispatch.py "$CUTDESK_HOME"
+```
+
+The dispatcher compares the request with the options for that exact export. Staging never selects or renders a cut. Give the new version its own route, reviewed brief and editor receipt. Use `revise` only with a separate trusted selection. Require fresh independent critique and issue a fresh grant only for the permitted versions. See [the generated owner exercise](test_owner.py) for a trim, restore and proposal.
 
 The next acceptance is one newly cleared shoot on a real authenticated connection. Confirm authorized transfer, provider withdrawal, host identities, actual review on the intended device, one supervised revision and a second independent playback check. No remote partner access or unattended ingestion is enabled.
