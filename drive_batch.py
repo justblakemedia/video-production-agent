@@ -138,4 +138,118 @@ def read_current(host, route, docs, *, required=False):
         return verify(route,docs,required=required)
     import host_route
     observed=host_route.load_record(host/"drive-batches",route["work_id"])
-    return verify(route,docs,observed,required=required)
+    pin = verify(route,docs,observed,required=required)
+    if not workspace.LAB:
+        require_provider_pins(observed,docs)
+    return pin
+
+
+def _observed(driver, binding, ids, prior=None):
+    """Require provider hashes before asking for bytes. Only the trusted driver sees IDs."""
+    event, folder, listing = driver.observe(dict(binding), tuple(ids))
+    need(folder.get("trashed") is False and not folder.get("drive_id"), "folder unavailable")
+    claimed = {}
+    for row in listing["files"]:
+        need(row.get("trashed") is False and not row.get("drive_id") and row.get("sha256_checksum"),
+             "source unavailable or provider digest missing")
+        claimed[row["id"]] = dict(size=int(row["size"]), sha256=row["sha256_checksum"],
+                                  modified_time=row["modified_time"])
+    need(set(claimed)==set(ids), "wrong source set")
+    return dict(event=event, folder=folder, before=prior or listing, after=listing, verified_bytes=claimed)
+
+
+def stage(host, job, version, driver):
+    """Private host interface. Never accept a driver or source path from a web request."""
+    import fcntl
+    import os
+    import tempfile
+    import dispatch as d
+    import host_route
+    import cut_engine as w
+    from pathlib import Path
+
+    need(not workspace.LAB, "private profile required")
+    host = d.root_ok(workspace.bind(host))
+    private = d.root_ok(host/"jobs"/w.key(job))
+    version = w.key(version)
+    target = private/"sources"
+    with (private/".intake-lock").open("a") as lock, tempfile.TemporaryDirectory(dir=private) as name:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        records = host/"drive-batches"
+        records.mkdir(mode=0o700,exist_ok=True)
+        # An unsuccessful refresh cannot leave an earlier success usable.
+        (records/(job+".json")).unlink(missing_ok=True)
+        catalog = d.record(host/"catalog",job)
+        need(catalog["mode"]=="private-owner" and catalog["client_id"]==workspace.CLIENT, "wrong catalog")
+        route, docs = host_route.route(host,job,version,catalog)
+        shoot = docs["shoot"]
+        files = shoot["files"]
+        ids = shoot["drive_ids"]
+        binding = shoot["drive_batch"]["binding"]
+        need(isinstance(ids,dict) and 1<=len(ids)<=12 and set(ids)==set(files)
+             and all(asset_id(v)==k for k,v in ids.items()), "unassigned Drive ID")
+        need(all(re.fullmatch(r"[A-Za-z0-9_-]{1,100}\.(mp4|mov|m4v)", f, re.I) for f in files.values())
+             and len(set(files.values()))==len(files), "unsafe source filename")
+        need(binding["client"]==workspace.CLIENT and binding["owner_project"]==workspace.PROJECT,
+             "wrong connector scope")
+        def still_authorized():
+            workspace.bind(host)
+            need(d.record(host/"catalog",job)==catalog and
+                 host_route.route(host,job,version,catalog)==(route,docs),"authority changed")
+
+        grants = docs["rights"]["assets"]
+        need(set(ids)==set(shoot["assets"])==set(grants)
+             and all(g.get("private_edit") is True and g.get("uses")==["review"]
+                     and g["sha256"]==shoot["assets"][k] for k,g in grants.items()),
+             "private review only")
+        first = _observed(driver,binding,ids.values())
+        pin = verify(route,docs,first,required=True)
+        reuse = target.exists()
+        incoming = target if reuse else Path(name)
+        need(not reuse or (target.is_dir() and {p.name for p in target.iterdir()}==set(files.values())),
+             "existing source inventory drift")
+        measured = {}
+        for key,fid in ids.items():
+            still_authorized()
+            path = incoming/files[key]
+            expected = first["verified_bytes"][fid]
+            if not reuse:
+                with path.open("xb") as out:
+                    os.fchmod(out.fileno(),0o600)
+                    for chunk in driver.chunks(fid):
+                        still_authorized()
+                        need(isinstance(chunk,bytes) and 0<len(chunk)<=4*1024*1024
+                             and out.tell()+len(chunk)<=expected["size"],"oversized transfer")
+                        out.write(chunk)
+                    out.flush()
+                    os.fsync(out.fileno())
+            need(path.is_file() and not path.is_symlink() and path.stat().st_nlink==1, "unsafe source")
+            measured[fid] = dict(size=path.stat().st_size,sha256=w.sha(path),modified_time=expected["modified_time"])
+            need(measured[fid]==expected, "source bytes differ")
+        final = _observed(driver,binding,ids.values(),first["before"])
+        need(final["verified_bytes"]==measured, "provider digest changed")
+        final["verified_bytes"] = measured
+        still_authorized()
+        require_provider_pins(final,docs)
+        need(verify(route,docs,final,required=True)==pin,"source authority changed")
+        need(set(p.name for p in incoming.iterdir())==set(files.values())
+             and all(w.sha(incoming/files[k])==measured[fid]["sha256"] for k,fid in ids.items()),
+             "staged bytes changed")
+        still_authorized()
+        if not reuse:
+            incoming.rename(target)
+        d.atomic(records/(job+".json"),final)
+        return pin
+
+
+def require_provider_pins(obs, docs):
+    """Enforce the one-shoot provider evidence contract for playback as well as staging."""
+    ids = docs["shoot"]["drive_ids"]
+    need(obs["folder"].get("trashed") is False and not obs["folder"].get("drive_id")
+         and set(ids.values())==set(obs["verified_bytes"])
+         and all(asset_id(fid)==k for k,fid in ids.items()), "invalid Drive assignment")
+    for listing in (obs["before"],obs["after"]):
+        for row in listing["files"]:
+            need(row.get("trashed") is False and not row.get("drive_id")
+                 and row.get("sha256_checksum")==obs["verified_bytes"][row["id"]]["sha256"],
+                 "missing current provider digest")

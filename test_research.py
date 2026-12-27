@@ -47,7 +47,7 @@ def stage(c):
     import research
     a = c.docs["analytics"]
     growth = {k:a[k] for k in ("version","asOf","timezone","period","priorPeriod")}
-    source = dict(id="north",organic=dict(growth=dict(growth,channels=[a["channel"]])))
+    source = dict(id=research.workspace.CLIENT,organic=dict(growth=dict(growth,channels=[a["channel"]])))
     c.docs["analytics"] = dict(id="analytics",kind="analytics",client=c.docs["brand"]["client"],
                                owner_project=c.docs["brand"]["owner_project"],
                                **research.project(source, 12, stamp, a["tags"]))

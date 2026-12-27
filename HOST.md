@@ -10,6 +10,8 @@ Provision one private Unix account or isolated volume per tenant. One process se
 
 Do not let request bodies, agents or public users choose this directory or write state, profiles, manifests, context, grants, events or traces. Never nest a tenant under a lab directory. Do not reassign a workspace. The lab is an explicitly untrusted developer exercise with simulated decisions. The operator and filesystem are trusted, including atomic provisioning, account separation and revocation. No connector credentials belong in agent prompts, JSON records or this checkout. A private checkout does not isolate a process from other files on its machine. Use restricted read-only mounts, minimal permissions and network controls for actual agent runs.
 
+See [local owner review](OWNER-REVIEW.md) for the scoped Python transfer driver, stricter private Drive observations and exact-version browser requests. The host retains authority over every selection.
+
 ## Adapter interfaces
 
 - **Context**. Store one revision per assigned object in context/objects. The independent context/current index maps object IDs to their exact JSON digests and job assignments to those IDs. Each record binds tenant, owner project, kind, source reference and revision. Brief, shoot and rights bind the exact job. Store canonical business purpose, audience, goal, hypothesis and next check in brief.strategy, and voice source, revision, direction and exclusions in brand.voice. Rights require an explicit future Unix expiry, permitted private editing, use list and per-source SHA-256. A source record cannot grant itself permission.

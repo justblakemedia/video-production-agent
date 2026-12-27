@@ -29,4 +29,4 @@ After separate publication approval, privately reconcile native post ID to expor
 
 ## Release limits
 
-Test camera rotation, variable frame rate, complex speech, full captions, safe cropping, mixed levels, typography and destination playback before approving real use. The current review page downloads complete files and supports conservative tail trims only. It has no range streaming, remote partner access or multi-user collaboration. No live identity, current brand suitability or professional editing standard has been verified by the synthetic suite.
+Test camera rotation, variable frame rate, complex speech, full captions, safe cropping, mixed levels, typography and destination playback before approving real use. The lab downloads complete files. The local owner view streams single ranges and accepts supervised trim and restore requests. Neither supports remote partner access or multi-user collaboration. No live identity, current brand suitability or professional editing standard has been verified by the synthetic suite.

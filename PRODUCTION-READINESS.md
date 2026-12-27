@@ -1,6 +1,6 @@
 # Production readiness
 
-**Supervised engineering beta.** The worker can make a real file from staged, approved inputs. The loopback browser exercises generated studies only. It does not open a business workspace. There is no live Drive downloader, registered reviewer host, remote partner UI, unattended phone sync, paid lane or publication route here. Existing supervised workflows must retain their original verifier and writer until a separate pilot passes.
+**Supervised engineering beta.** The worker can make a real file from staged, approved inputs. The lab opens generated studies only. A separate [loopback owner entry point](OWNER-REVIEW.md) reads verified private exports under a short-lived host grant. Automated acceptance uses generated media and a simulated driver. There is no live Drive downloader, registered reviewer host, remote partner UI, unattended phone sync, paid lane or publication route here. Existing supervised workflows must retain their original verifier and writer until a separate pilot passes.
 
 ## What the operator can establish
 
@@ -29,9 +29,13 @@ The private job receives `review-evidence/<evidence_id>/report.json` and `proof.
 
 **P0 — before real client use.** A trusted adapter must enforce one isolated account per tenant, validate live source and audience before and after transfer, record independent identities and observations, and demonstrate revocation. Test a newly authorized recording through upload, explicit readiness, deduplication and private device readback. Require verified transcript intervals, claims, likeness, location and sound permissions. Record source digests, versions, approval, exact export hash, critic findings and destination readback privately. Run the [blind quality and timing protocol](BENCHMARK.md) before claiming professional parity or savings. Current tests use simulated actors. A host that invents its own evidence cannot establish independent approval.
 
-**P1 — operational hardening.** Add quarantine and explicit reconciliation for a crash between render rename and state commit. Fault-inject both sides of commit. Preserve rejection of orphaned cache entries. Restrict all low-level lab CLI path arguments to the lab and test sibling directories. Use only disposable, trusted local examples today. Test rotated phone MOV, VFR, source frame rate, color management, typography, safe cropping, long captions and multi-track dialogue. Compare dry audio and any isolated or repaired version by ear with sample offsets recorded. Test authenticated byte-range playback before serving larger files. The lab currently reads the full MP4 and output is fixed at vertical 30 fps.
+**P1 — operational hardening.** Add quarantine and explicit reconciliation for a crash between render rename and state commit. Fault-inject both sides of commit. Preserve rejection of orphaned cache entries. Restrict all low-level lab CLI path arguments to the lab and test sibling directories. Use only disposable, trusted local examples today. Test rotated phone MOV, VFR, source frame rate, color management, typography, safe cropping, long captions and multi-track dialogue. Compare dry audio and any isolated or repaired version by ear with sample offsets recorded. Test larger exports on the intended device. Owner playback supports authenticated single ranges and verifies the full digest on the server. The lab currently reads the full MP4 and output is fixed at vertical 30 fps.
 
 **P2 — optional improvements.** Add confidence-bearing transcripts, reusable motion treatments and privately reconciled post outcomes only when the relevant inputs and rights exist. Track missing observations separately from zero. No automatic camera transfer claim until a recording arrives in the approved folder without a manual upload and one ready event produces one job with matching bytes on replay.
+
+### Analytics portability
+
+The editing engine accepts isolated business workspaces. The current analytics reader in `research.py` requires one organic Instagram channel, a Zernio account post rollup and closed periods in America/New_York. A future analytics adapter must demonstrate a synthetic non-Zernio provider and a non-Eastern zone near local midnight. Verify provenance, matched closed windows, timezone boundaries, missing versus zero observations and paid versus organic separation before adding a second reader.
 
 ## Reusable guidance and research
 

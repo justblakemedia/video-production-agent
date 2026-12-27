@@ -1,2 +1,2 @@
-# Optional, for browser_check.py only. Also needs a local Chromium with H.264.
+# Optional, for browser_check.py and owner_browser.py only. Also needs a local Chromium with H.264.
 playwright==1.62.0

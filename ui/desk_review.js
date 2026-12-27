@@ -22,6 +22,11 @@
   };
   try {
     const data = await state();
+    if (data.owner) {
+      document.querySelector('.access').textContent = 'Local owner review';
+      el('ref-player').setAttribute('controlsList', 'nodownload');
+      for (const id of ['main-edit','edit-sequence','download-edl']) el(id).hidden = true;
+    }
     const last = data.jobs.at(-1);
     const ready = data.jobs.filter(j => j.state === 'ready');
     const viewing = ready.find(j => j.id === location.hash.slice(1)) || ready.at(-1);
@@ -40,7 +45,10 @@
     } else if (last?.state === 'held') {
       message('Render held for operator review. Earlier cuts remain available while access is valid.');
     } else if (!viewing || viewing === last) {
-      message(viewing ? 'Render a revision below. Earlier cuts are preserved.' :
+      if (data.owner) message(data.pending ?
+        'Request saved for the local operator. Review the next version in a new session.' :
+        'Choose one request for the local operator. This does not approve or publish the draft.');
+      else message(viewing ? 'Render a revision below. Earlier cuts are preserved.' :
         'Choose one story to render a private MP4. This records no client approval.');
       for (const [action, text] of Object.entries(data.options)) {
         const b = button('choices', text, async () => {
@@ -72,17 +80,20 @@
     if (!viewing) return;
     const {spec} = viewing;
     const url = 'reference/' + spec.file + '.mp4';
-    const media = await fetch(url, {cache: 'no-store'});
-    if (!media.ok) throw Error();
-    const bytes = await media.arrayBuffer();
-    const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),
-      n => n.toString(16).padStart(2,'0')).join('');
-    if (hash !== spec.sha256 || bytes.byteLength !== spec.bytes) throw Error();
-    const download = document.createElement('a');
-    download.textContent = 'Save verified MP4';
-    download.download = 'review-'+viewing.version+'.mp4';
-    download.href = url;
-    el('versions').append(download);
+    const hash = spec.sha256;
+    if (!data.owner) {
+      const media = await fetch(url, {cache: 'no-store'});
+      if (!media.ok) throw Error();
+      const bytes = await media.arrayBuffer();
+      const measured = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),
+        n => n.toString(16).padStart(2,'0')).join('');
+      if (measured !== spec.sha256 || bytes.byteLength !== spec.bytes) throw Error();
+      const download = document.createElement('a');
+      download.textContent = 'Save verified MP4';
+      download.download = 'review-'+viewing.version+'.mp4';
+      download.href = url;
+      el('versions').append(download);
+    }
     const info = document.createElement('p');
     info.className = 'description';
     info.textContent = viewing.label + ' · ' + viewing.reused.filter(Boolean).length + '/' +
@@ -100,6 +111,8 @@
     };
     script.onerror = fail;
     document.head.append(script);
-    setInterval(async () => { try { await state(); } catch { fail(); } }, 15000);
+    const timer = setInterval(async () => {
+      try { await state(); } catch { clearInterval(timer); fail(); }
+    }, data.owner ? 5000 : 15000);
   } catch { fail(); }
 })();

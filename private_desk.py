@@ -56,7 +56,54 @@ def initialize(root, job, title, plan, sources):
             scope=secrets.token_hex(16), expires=int(time.time())+86400, engine=w.engine_stamp()))
 
 
-class Desk:
+def tail_options(plan,concept,mode):
+    result = {}
+    for i, cut in enumerate(concept['cuts']):
+        for obs in plan['observations']:
+            ms = round(1000*(cut['out']-obs['out']))
+            if not 100 <= ms <= 1500:
+                continue
+            fields = dict(cut_index=i, asset=cut['asset'], source_in_ms=round(1000*cut['in']),
+                          source_out_ms=round(1000*cut['out']), trim_tail_ms=ms,
+                          retained_observation=obs['id'])
+            try:
+                trim_candidate.protect_trim(plan, mode, copy.deepcopy(cut), fields,
+                                            (fields['source_out_ms']-ms)/1000)
+            except ValueError:
+                continue
+            result[f'trim:{i}:{ms}'] = (f'Shorten shot {i+1} by {ms/1000:g} s', fields)
+    return result
+
+
+class Session:
+    def issue(self):
+        code = secrets.token_urlsafe(32)
+        self.unlock = hashlib.sha256(code.encode()).digest()
+        self.until = time.time()+900
+        path = self.root/'unlock'
+        path.unlink(missing_ok=True)
+        with path.open('x') as f:
+            os.fchmod(f.fileno(), 0o600)
+            f.write(code+'\n')
+
+    def login(self, code):
+        with self.lock:
+            self.live()
+            w.need(time.time() < self.until and self.unlock and
+                   secrets.compare_digest(self.unlock, hashlib.sha256(code.encode()).digest()),
+                   'unavailable')
+            (self.root/'unlock').unlink()
+            self.unlock = None
+            token = secrets.token_urlsafe(32)
+            self.sessions[token] = time.time()+3600
+            return token
+
+    def authorize(self, token):
+        w.need(self.sessions.get(token, 0) > time.time(), 'sign in')
+        self.live()
+
+
+class Desk(Session):
     def __init__(self, root):
         self.root = d.root_ok(workspace.bind(root, lab_only=True))
         self.grant = d.record(root, 'grant')
@@ -85,16 +132,6 @@ class Desk:
             self.writer.close()
             raise
 
-    def issue(self):
-        code = secrets.token_urlsafe(32)
-        self.unlock = hashlib.sha256(code.encode()).digest()
-        self.until = time.time()+900
-        path = self.root/'unlock'
-        path.unlink(missing_ok=True)
-        with path.open('x') as f:
-            os.fchmod(f.fileno(), 0o600)
-            f.write(code+'\n')
-
     def close(self):
         self.writer.close()
 
@@ -115,22 +152,6 @@ class Desk:
             w.need(row['state'] in ('awaiting_selection','awaiting_critic'), 'review held')
         return catalog
 
-    def login(self, code):
-        with self.lock:
-            self.live()
-            w.need(time.time() < self.until and self.unlock and
-                   secrets.compare_digest(self.unlock, hashlib.sha256(code.encode()).digest()),
-                   'unavailable')
-            (self.root/'unlock').unlink()
-            self.unlock = None
-            token = secrets.token_urlsafe(32)
-            self.sessions[token] = time.time()+3600
-            return token
-
-    def authorize(self, token):
-        w.need(self.sessions.get(token, 0) > time.time(), 'sign in')
-        self.live()
-
     def save(self):
         d.atomic(self.root/'queue.json', self.jobs)
 
@@ -146,20 +167,7 @@ class Desk:
             result['restore'] = ('Restore original timing', dict(trim_event_id='t'+last['version']))
             return result
         concept = next(c for c in self.plan['concepts'] if c['id'] == last['concept'])
-        for i, cut in enumerate(concept['cuts']):
-            for obs in self.plan['observations']:
-                ms = round(1000*(cut['out']-obs['out']))
-                if not 100 <= ms <= 1500:
-                    continue
-                fields = dict(cut_index=i, asset=cut['asset'], source_in_ms=round(1000*cut['in']),
-                              source_out_ms=round(1000*cut['out']), trim_tail_ms=ms,
-                              retained_observation=obs['id'])
-                try:
-                    trim_candidate.protect_trim(self.plan, MODE, copy.deepcopy(cut), fields,
-                                                (fields['source_out_ms']-ms)/1000)
-                except ValueError:
-                    continue
-                result[f'trim:{i}:{ms}'] = (f'Shorten shot {i+1} by {ms/1000:g} s', fields)
+        result.update(tail_options(self.plan,concept,MODE))
         return result
 
     def submit(self, body):
@@ -306,13 +314,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def reply(self, code, data=b'', mime='text/plain', cookie=None):
+    def reply(self, code, data=b'', mime='text/plain', cookie=None, *, stream=None, span=None):
         if isinstance(data, dict):
             data = json.dumps(data).encode()
             mime = 'application/json'
         self.send_response(code)
         self.send_header('Content-Type', mime)
-        self.send_header('Content-Length', str(len(data)))
+        if span:
+            self.send_header("Accept-Ranges","bytes")
+            if code in (206,416):
+                self.send_header("Content-Range",span)
+        self.send_header('Content-Length', str(len(data) if stream is None else stream[1]))
         self.send_header('Cache-Control','private, no-store')
         self.send_header('X-Content-Type-Options','nosniff')
         self.send_header('Referrer-Policy','same-origin')
@@ -324,7 +336,43 @@ class Handler(http.server.BaseHTTPRequestHandler):
                              + ('; Secure' if self.server.origin.startswith('https:') else ''))
             self.send_header('Location','/cut-desk/')
         self.end_headers()
-        self.wfile.write(data)
+        self.sent = True
+        if stream is None:
+            self.wfile.write(data)
+            return
+        source, remaining, token = stream
+        while remaining:
+            self.server.desk.authorize(token)
+            block = source.read(min(remaining,512*1024))
+            w.need(block,"incomplete export")
+            self.wfile.write(block)
+            remaining -= len(block)
+
+    def owner_media(self,desk,item,suffix,token):
+        if suffix!=".mp4":
+            desk.authorize(token)
+            return self.reply(200,item["previews"][suffix],"image/webp")
+        total = item["spec"]["bytes"]
+        ranges = self.headers.get_all("Range",[])
+        start,end = 0,total-1
+        if ranges:
+            match = re.fullmatch(r"bytes=(\d{0,15})-(\d{0,15})",ranges[0])
+            if not match or len(ranges)!=1 or not any(match.groups()):
+                return self.reply(416,span=f"bytes */{total}")
+            if match[1]:
+                start = int(match[1])
+                if match[2]:
+                    end = min(end,int(match[2]))
+            else:
+                start = max(total-int(match[2]),0)
+            if start>end:
+                return self.reply(416,span=f"bytes */{total}")
+        with item["path"].open("rb") as source:
+            w.need(hashlib.file_digest(source,"sha256").hexdigest()==item["spec"]["sha256"],"export drift")
+            source.seek(start)
+            desk.authorize(token)
+            self.reply(206 if ranges else 200,mime="video/mp4",stream=(source,end-start+1,token),
+                       span=f"bytes {start}-{end}/{total}")
 
     def do_GET(self):
         try:
@@ -332,7 +380,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception:
-            self.reply(403)
+            if not getattr(self,"sent",False):
+                self.reply(403)
 
     do_POST = do_GET
 
@@ -340,6 +389,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         desk = self.server.desk
         origin = self.server.origin
         w.need(self.headers.get_all('Host') == [origin.split('//')[1]], 'bad host')
+        w.need(self.headers.get_all("Origin",[]) in ([],[origin]),"foreign request")
         post = self.command=='POST'
         if post:
             w.need(self.headers.get_all('Origin')==[origin] and 'Transfer-Encoding' not in self.headers
@@ -375,6 +425,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if match:
             item = next((j for j in desk.jobs if j['id']==match[1] and j['state']=='ready'),None)
             if item:
+                if item["spec"].get("owner"):
+                    return self.owner_media(desk,item,match[2],token)
                 folder, _ = desk.export(item)
                 if match[2]=='.mp4':
                     data = (folder/'draft.mp4').read_bytes()
