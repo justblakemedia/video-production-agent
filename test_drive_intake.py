@@ -54,7 +54,11 @@ class Intake(unittest.TestCase):
                 return json.loads(subprocess.check_output(
                     [sys.executable,HERE/"brand_bootstrap.py",*args],
                     env=dict(os.environ,CUTDESK_HOME=str(home)),text=True))
-            brand("draft","--posts","captions.txt")
+            refs = [dict(post_id=f"ref{i}",duration_seconds=12,shot_count=4+i,caption_words=16,
+                         format="a-roll-spine-plus-broll",hook="question",caption_placement="lower",
+                         audio_mix="native-ig-audio",views=None if i==1 else 500+i) for i in range(3)]
+            w.save(home/"context/imports/style.json",refs)
+            brand("draft","--posts","captions.txt","--style-export","style.json")
             draft = w.read(home/"context/brand_kit.json")
             draft["visual"]["preset"] = "center"
             draft["voice"]["tone"] = "Direct"
@@ -162,6 +166,8 @@ class Intake(unittest.TestCase):
             inspected = dispatch("inspect-drive-sources")
             self.assertEqual(inspected["stills"], 9)
             brief = w.read(c.j/"producer-packets"/inspected["packet_sha256"]/"packet.json")["creative_brief"]
+            self.assertEqual(brief["style_profile"]["shot_seconds_range"],[2,3])
+            self.assertIsNone(brief["style_profile"]["views_by_post"]["ref1"])
             self.assertEqual(brief["brand_kit"]["voice"]["tone"],"Direct")
             self.assertNotIn("Paper studies.",json.dumps(brief))
             self.assertEqual(inspected, dispatch("inspect-drive-sources"))

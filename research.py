@@ -154,6 +154,8 @@ def build(route, docs, *, host=workspace.HOME):
     kit = {}
     if route.get("brand_kit_sha256"):
         approved = w.brand.active(route["brand_kit_sha256"])
+        if "style_profile" in approved:
+            kit["style_profile"] = approved["style_profile"]
         kit["brand_kit"] = dict(voice=approved["voice"],visual=approved["visual"],
                                 sha256=route["brand_kit_sha256"])
     return dict(**kit, schema=1, author=w.key(s.get("author")), business=s["business"], voice={

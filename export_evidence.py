@@ -134,3 +134,14 @@ def build(private, folder, row, plan, recheck):
         else:
             stage.rename(target)
         return report
+
+
+def mix_meter(path):
+    """Meter the encoded AAC, including codec overshoot."""
+    proc = subprocess.run(["ffmpeg","-nostdin","-hide_banner","-i",str(path),"-vn","-af",
+                           "ebur128=peak=true","-f","null","-"],capture_output=True,check=True,timeout=120)
+    log = proc.stderr.decode(errors="replace").rsplit("Summary:",1)[-1]
+    result = diagnostics(log,0,dict(black=[],freeze=[],silence=[]))
+    w.need(result["integrated_lufs"] is not None and -18 <= result["integrated_lufs"] <= -14
+           and result["true_peak_dbtp"] <= -1, "licensed mix outside delivery loudness limits")
+    return result

@@ -175,3 +175,11 @@ Check `jobs/JOB/delivery/RENDER_SHA256.mp4` and follow [local owner review](OWNE
 The version row at `state/JOB/VERSION.json` contains the immutable `deliverable` and its digest. Keep the returned `deliverable_ref` for the next authorized analytics revision. Pass it to `research.project(client, revision, checked, tags, deliverables=[ref])` before pinning that revision. This limits the learning ledger to assigned cuts and preserves earlier brief hashes. Pending metrics remain `null`. A measured zero stays `0`. Private delivery provides no evidence of publication, retention or causal lift.
 
 Before using client footage, complete the [supervised pilot gates](PRODUCTION-READINESS.md), including live revocation, actual independent playback, a revision and readback on the intended device.
+
+### Creator reference edits and optional audio
+
+Place an annotated export of 3–5 owner-selected top posts in context/imports and run `brand_bootstrap.py draft --style-export posts.json`. Each array entry contains post_id, duration_seconds, shot_count, caption_words, nullable views, format, hook, caption_placement and audio_mix. See creator_style.py for the accepted annotation values. The owner checks the source observations and summary in the brand preview before activating the exact digest. Stage 1 and the editor's creative brief receive the approved summary.
+
+For a narrative cut, use the audio_spine and picture_track fields in skills/editing/SKILL.md. Omit both for sequential editing. For native Instagram audio, export clean audio and leave the route music setting at none.
+
+For a licensed local bed, store the track and ID.json under context/music with owner-only permissions. The manifest contains tenant, project, file, sha256, source, license, private_review (true) and expires (Unix seconds). Pin the same object with id and manifest_sha256 (cut_engine.digest of the manifest) in the assigned rights record and the plan under music_bed. Use licensed-local in the route's music field. The worker loops the supplied audio as needed, reduces bed gain during marked speech, fades both ends and checks the encoded output for −18 to −14 LUFS and at most −1 dBTP.

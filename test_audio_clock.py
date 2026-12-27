@@ -50,6 +50,61 @@ class SoundClock(unittest.TestCase):
         p['revision']='audible-clock-r2';p['concepts'][0]['cuts'][1]['out']-=.125
         with self.assertRaises(ValueError):w.render(p,sel,self.src,out,fixture_mode=True)
         new=w.render(p,self.sel(p),self.src,out,fixture_mode=True);self.assertNotEqual(before,w.sha(new/'draft.mp4'));self.assertEqual(before,w.sha(dest/'draft.mp4'))
+    def test_spine_cutaway_keeps_audio_clock(self):
+        p = copy.deepcopy(self.plan)
+        concept = p["concepts"][0]
+        blue = self.src/"blue.mov"
+        w.ff("-f","lavfi","-i","color=blue:s=144x256:r=30:d=2","-threads",1,blue)
+        p["sources"].append(dict(p["sources"][0],id="blue",file=blue.name,sha256=w.sha(blue)))
+        concept.update(audio_spine="probe", picture_track=[dict(asset="blue", source_in=0,
+                       start_frame=28, end_frame=58, offset_frames=6)])
+        dest = w.render(p,self.sel(p),self.src,self.root/"spine",fixture_mode=True,cache_scope="generated")
+        self.assertEqual(len(w.read(dest/"receipt.json")["scenes"]),3)
+        w.historical_export(dest,w.sha(dest/"draft.mp4"))
+        self.assertEqual(w.read(dest/"edit-list.json")["picture_track"], concept["picture_track"])
+        image = w.run("ffmpeg","-v","error","-ss","1.5","-i",str(dest/"draft.mp4"),"-frames:v","1",
+                      "-vf","crop=2:2:360:640,scale=1:1","-f","rawvideo","-pix_fmt","rgb24","-")
+        self.assertGreater(image[2], 220)
+        self.assertLess(max(image[:2]), 25)
+        audio = pcm(dest/"draft.mp4")
+        for frame in (33, 34, 63, 64):
+            i = frame*1600
+            first = round(.163*RATE)+i
+            self.assertGreater(similarity(audio[i:i+1000], self.signal[first:first+1000]), .98)
+
+    def test_local_bed_ducks_and_checks_license(self):
+        import time
+        import workspace
+        from export_evidence import mix_meter
+        folder = workspace.HOME/"context/music"
+        folder.mkdir(parents=True,exist_ok=True)
+        track = folder/"tone.wav"
+        w.ff("-f","lavfi","-i","sine=frequency=3000:duration=4",track)
+        manifest = dict(tenant=workspace.CLIENT,project=workspace.PROJECT,file=track.name,
+                        sha256=w.sha(track),source="test oscillator",license="original diagnostic",
+                        private_review=True,expires=int(time.time())+600)
+        path = folder/"tone.json"
+        w.save(path,manifest)
+        p = copy.deepcopy(self.plan)
+        p["music_bed"] = dict(id="tone",manifest_sha256=w.digest(manifest))
+        p["concepts"][0]["cuts"][1].update(speech=False,sound="silent",captions=[])
+        dest = w.render(p,self.sel(p),self.src,self.root/"licensed",fixture_mode=True)
+        self.assertLessEqual(mix_meter(dest/"draft.mp4")["true_peak_dbtp"],-1)
+        samples = pcm(dest/"draft.mp4")
+        def magnitude(t):
+            window = samples[round(t*RATE):round(t*RATE)+4800]
+            return abs(sum(v*complex(math.cos(i*math.pi/8),math.sin(i*math.pi/8))
+                           for i,v in enumerate(window)))
+        self.assertGreater(magnitude(1.6), 6*magnitude(.6))
+        manifest["private_review"] = False
+        w.save(path,manifest)
+        p["music_bed"]["manifest_sha256"] = w.digest(manifest)
+        with self.assertRaisesRegex(ValueError,"license"):
+            w.render(p,self.sel(p),self.src,self.root/"unlicensed",fixture_mode=True)
+        path.unlink()
+        with self.assertRaises(OSError):
+            w.render(p,self.sel(p),self.src,self.root/"missing-license",fixture_mode=True)
+
     def test_silent_hold_then_real_audio(self):
         p=copy.deepcopy(self.plan);p['revision']='silence-then-sound'
         b=p['concepts'][0]['cuts'][0];b.update(sound='silent',speech=False,captions=[],hold_last=.48)

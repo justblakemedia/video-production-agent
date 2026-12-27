@@ -41,7 +41,7 @@ def route(host,job,ver,catalog):
     w.need(w.digest(scope)==pin,"routing snapshot changed")
     w.need(scope.get("schema")==1 and (scope.get("client"),scope.get("owner_project"),scope.get("job"),scope.get("version"))==(CLIENT,OWNER,job,ver),"wrong client/project or version")
     intent,platform,music=scope.get("intent"),scope.get("platform"),scope.get("music")
-    w.need(intent in {"organic","paid"} and platform in w.PLATFORMS and music in {"none","elevenlabs-preview"},"unsupported route")
+    w.need(intent in {"organic","paid"} and platform in w.PLATFORMS and music in {"none","licensed-local","elevenlabs-preview"},"unsupported route")
     req={"brief","shoot","rights","brand"} | ({"paid-brief"} if intent=="paid" else set())
     refs=scope.get("inputs")
     w.need(isinstance(refs,dict) and req <= set(refs) <= req|{"meeting","agreement","analytics","video-style"},"missing or unknown scoped input")
@@ -70,7 +70,10 @@ def route(host,job,ver,catalog):
                              r"<\s*/?\s*(?:system|assistant|developer)\b",
                              json.dumps(records,ensure_ascii=False), re.I), "quarantine suspect source text")
     base=["editor","editing","recipes","rules"]
-    w.need(intent=="organic" and music=="none","paid and music disabled in this beta")
+    w.need(intent=="organic" and music in ("none","licensed-local"),"paid and music disabled in this beta")
+    if music == "licensed-local":
+        from music_bed import licensed
+        licensed(records["rights"].get("music_bed"))
     optional=[]
     pack={"editor":texts(base),"critic":texts(["critic","qa","rules"]),"optional":texts(optional)}
     # No private meeting text, footage, actor IDs or actual credentials in the packet.
@@ -80,6 +83,8 @@ def route(host,job,ver,catalog):
         "skill_state":"read-by-router-not-run","music_state":"not-requested" if not optional else "dry-run-only-no-provider-grant",
         "visual_style":"documented-reference-not-render-verified" if "video-style" in refs else "default-review-proxy-not-brand-approved",
         "channel_treatment":"plan-only-inspect-export-to-verify","provider_called":False,"publication_authorized":False}
+    if music == "licensed-local":
+        receipt.update(music_bed=records["rights"]["music_bed"], music_state="licensed-local")
     if "brand_kit_sha256" in records["brand"]:
         pin = records["brand"]["brand_kit_sha256"]
         w.need(pin, "missing approved brand kit digest")
@@ -93,6 +98,7 @@ def route(host,job,ver,catalog):
     return receipt,records
 
 def match_plan(plan,packet,records):
+    w.need(plan.get("music_bed") == packet.get("music_bed"), "music outside assigned rights")
     research.match(plan, packet)
     w.need(plan.get("brand_kit_sha256")==packet.get("brand_kit_sha256"),
            "plan must match the assigned brand kit")

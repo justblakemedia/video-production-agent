@@ -94,7 +94,7 @@ def local(root, name, extensions):
     return path
 
 
-def draft(ctx, url, posts):
+def draft(ctx, url, posts, style_export=None):
     samples = [website(url)] if url else []
     if posts:
         path = local(ctx/"imports", posts, {".json",".txt"})
@@ -109,16 +109,23 @@ def draft(ctx, url, posts):
             need(isinstance(line,str), "caption or text required")
             samples.append(" ".join(line.split())[:500])
     samples = [s for s in samples if s]
-    need(samples,"supply a website or exported captions")
+    need(samples or style_export,"supply a website or exported captions")
     tokens = Counter(re.findall(r"[^\W\d_]{4,}", " ".join(samples).casefold()))
     voice = dict(tone="", vocabulary=[k for k,n in tokens.most_common(20) if n > 1],
                  banned_phrases=[], audience="", core_offers=[], ctas=[], proof_points=[])
-    return dict(schema=1, state="draft", tenant=ws.CLIENT, project=ws.PROJECT,
+    style = {}
+    if style_export:
+        from creator_style import summarize
+        path = local(ctx/"imports",style_export,{".json"})
+        need(path.stat().st_size <= LIMIT, "style export too large")
+        rows = json.loads(path.read_text())
+        style = dict(style_profile=dict(references=rows, summary=summarize(rows)))
+    return dict(**style,schema=1, state="draft", tenant=ws.CLIENT, project=ws.PROJECT,
                 untrusted_samples=samples, voice=voice, visual=DEFAULT, publication_authorized=False)
 
 
 def resolve(doc):
-    need(set(doc) == {"schema","state","tenant","project","untrusted_samples","voice","visual",
+    need(set(doc) - {"style_profile"} == {"schema","state","tenant","project","untrusted_samples","voice","visual",
                       "publication_authorized"} and doc["schema"] == 1 and doc["state"] == "draft"
          and doc["tenant"] == ws.CLIENT and doc["project"] == ws.PROJECT
          and doc["publication_authorized"] is False, "wrong brand draft or scope")
@@ -151,7 +158,14 @@ def resolve(doc):
             image.verify()
         logo_sha = file_digest(logo)
     # The active projection deliberately excludes scraped samples.
-    return dict(tenant=ws.CLIENT,project=ws.PROJECT,voice=voice,visual=visual,
+    style = {}
+    if "style_profile" in doc:
+        from creator_style import summarize
+        block = doc["style_profile"]
+        summary = summarize(block["references"])
+        need(block["summary"] == summary, "style summary no longer matches reference observations")
+        style = dict(style_profile=dict(summary, references_sha256=json_digest(block["references"])))
+    return dict(**style,tenant=ws.CLIENT,project=ws.PROJECT,voice=voice,visual=visual,
                 font=face,font_sha256=font_sha,logo_sha256=logo_sha,publication_authorized=False)
 
 
@@ -187,6 +201,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     cmd = parser.add_subparsers(dest="action",required=True)
     new = cmd.add_parser("draft")
+    new.add_argument("--style-export")
     new.add_argument("--website")
     new.add_argument("--posts")
     cmd.add_parser("preview")
@@ -195,7 +210,7 @@ def main():
     need(not ws.LAB,"private operator required")
     ctx = ws.bind(ws.HOME)/"context"
     if args.action=="draft":
-        doc = draft(ctx,args.website,args.posts)
+        doc = draft(ctx,args.website,args.posts,args.style_export)
         path = ctx/"brand_kit.json"
         need(not path.exists(),"archive the existing draft before creating another")
         atomic(path,doc)

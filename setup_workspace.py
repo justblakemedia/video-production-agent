@@ -84,7 +84,7 @@ def bootstrap(profile):
          "use a fresh directory or the existing private profile with mode 0600")
     import workspace
     workspace.bind(home)
-    for name in (*workspace.TREES, "context/objects", "context/assets", "context/imports"):
+    for name in (*workspace.TREES, "context/objects", "context/assets", "context/imports", "context/music"):
         (home/name).mkdir(mode=0o700, exist_ok=True)
 
 

@@ -146,6 +146,7 @@ def validate(plan, root, require_editorial=False):
             "missing performance evidence",
         )
         need(1 <= len(c["cuts"]) <= 25, "cut count")
+        editorial.picture_track(c, assets, sum(audio_lengths(c["cuts"])[1]), plan.get("observations", []), advanced)
         total = 0
         for b in c["cuts"]:
             _, f = assets[b["asset"]]
@@ -490,7 +491,7 @@ def packet_integrity(path, total_frames):
     }
 
 
-def cut(work, i, b, p, samples, frames, profile="review-720"):
+def cut(work, i, b, p, samples, frames, profile="review-720", pictures=()):
     width, height, crf = PROFILES[profile]
     d = b["out"] - b["in"]
     # Preserve the entire frame by default. Center crop requires the editor's specific approval.
@@ -523,13 +524,23 @@ def cut(work, i, b, p, samples, frames, profile="review-720"):
         "-i",
         p,
     ]
+    video_inputs = list(inputs)
+    if pictures:
+        graph = [f"[0:v]{layout},setsar=1,fps=30,setpts=PTS-STARTPTS[v0]"]
+        for n, (path, source_in, first, last) in enumerate(pictures, 1):
+            video_inputs.extend(["-ss", str(source_in), "-protocol_whitelist", "file",
+                                 "-format_whitelist", "mov", "-i", path])
+            fit = (f"scale={dims}:force_original_aspect_ratio=decrease,"
+                   f"pad={dims}:(ow-iw)/2:(oh-ih)/2:color=black")
+            graph.append(f"[{n}:v]{fit},setsar=1,fps=30,setpts=PTS-STARTPTS+{first}/30/TB[p{n}]")
+            graph.append(f"[v{n-1}][p{n}]overlay=enable='between(n,{first},{last-1})'[v{n}]")
+        graph.append(f"[v{len(pictures)}]"+vf[len(layout)+1:]+"[picture]")
+        filters = ["-filter_complex_threads", "1", "-filter_complex", ";".join(graph), "-map", "[picture]"]
+    else:
+        filters = ["-map", "0:v:0", "-vf", vf]
     ff(
-        *inputs,
-        "-map",
-        "0:v:0",
+        *video_inputs, *filters,
         "-an",
-        "-vf",
-        vf,
         "-frames:v",
         frames,
         "-c:v",
@@ -638,6 +649,8 @@ def historical_export(dest, expected_sha):
         "template": c["template"],
         "story": c["story"],
         "cuts": c["cuts"],
+        **{k:c[k] for k in ("audio_spine","picture_track") if k in c},
+        **({"music_bed":plan["music_bed"]} if "music_bed" in plan else {}),
         "sources": plan["sources"],
         "revision": plan.get("revision", "initial"),
     }
@@ -752,10 +765,12 @@ def scene_environment():
                        fonts=fonts, pix_fmt="yuv420p", fps=30, pcm="s16le/48000/stereo"))
 
 
-def scene(work, cache, scope, index, beat, source, samples, frames, phase, profile, pins):
+def scene(work, cache, scope, index, beat, source, samples, frames, phase, profile, pins, pictures=()):
     # The frame rounding error on entry can differ after an upstream trim.
     # Absolute position does not affect local cuts. Never cache AAC packets.
     identity = digest(dict(scope=scope, cut=beat, samples=samples, frames=frames, phase=phase))
+    if pictures:
+        identity = digest(dict(scene=identity,pictures=[(p.name,t,a,z) for p,t,a,z in pictures]))
     entry = cache / identity
     video, audio = work / f"s{index}.mp4", work / f"pcm-{index}.raw"
 
@@ -774,7 +789,7 @@ def scene(work, cache, scope, index, beat, source, samples, frames, phase, profi
         if identity not in pins:
             # A crash can leave a complete cache entry without a committed job.
             # Regenerate from source and compare before pinning it for future use.
-            cut(work, index, beat, source, samples, frames, profile)
+            cut(work, index, beat, source, samples, frames, profile, pictures)
             need(record == manifest(video, audio)
                  == manifest(entry / "picture.mp4", entry / "audio.raw"), "scene cache drift")
             return dict(record, reused=False)
@@ -784,7 +799,7 @@ def scene(work, cache, scope, index, beat, source, samples, frames, phase, profi
         need(record == manifest(video, audio), "scene cache drift")
         return dict(record, reused=True)
 
-    cut(work, index, beat, source, samples, frames, profile)
+    cut(work, index, beat, source, samples, frames, profile, pictures)
     record = manifest(video, audio)
     with tempfile.TemporaryDirectory(dir=cache) as tmp:
         stage = Path(tmp)
@@ -801,6 +816,9 @@ def render(plan, selection, root, out, proof=False, fixture_mode=False, *, cache
     need(profile == "review-720" or (profile == "finish-1080" and finish_locked),
          "finish requires a dispatcher storyboard lock")
     need(workspace.LAB or (not proof and not fixture_mode and check_live and cache_scope), "private dispatch required")
+    if "music_bed" in plan:
+        from music_bed import licensed
+        licensed(plan["music_bed"])
     assets = validate(plan, root, require_editorial=not (proof or fixture_mode))
     c = accept(plan, selection, proof, fixture_mode)
     out = Path(out)
@@ -835,6 +853,8 @@ def render(plan, selection, root, out, proof=False, fixture_mode=False, *, cache
         "template": c["template"],
         "story": c["story"],
         "cuts": c["cuts"],
+        **{k:c[k] for k in ("audio_spine","picture_track") if k in c},
+        **({"music_bed":plan["music_bed"]} if "music_bed" in plan else {}),
         "sources": plan["sources"],
         "revision": plan.get("revision", "initial"),
     }
@@ -872,14 +892,35 @@ def render(plan, selection, root, out, proof=False, fixture_mode=False, *, cache
             with (w / "sound.raw").open("wb") as combined:
                 for i, b in enumerate(c["cuts"]):
                     source = assets[b["asset"]][0]
+                    pictures = []
+                    if "audio_spine" in c:
+                        first = sum(frames[:i])
+                        for shot in c.get("picture_track", []):
+                            offset = shot.get("offset_frames", 0)
+                            start = shot["start_frame"] + offset
+                            a, z = max(first,start), min(first+frames[i],shot["end_frame"]+offset)
+                            if a < z:
+                                pictures.append((assets[shot["asset"]][0],shot["source_in"]+(a-start)/30,
+                                                 a-first,z-first))
                     if cache_scope is None:
-                        cut(w, i, b, source, sizes[i], frames[i])
+                        cut(w,i,b,source,sizes[i],frames[i],profile,pictures)
                     else:
-                        scenes.append(scene(w, cache, scope, i, b, source, sizes[i], frames[i], phase, profile, scene_pins or {}))
+                        scenes.append(scene(w, cache, scope, i, b, source, sizes[i], frames[i], phase, profile, scene_pins or {}, pictures))
                         phase += sizes[i] - frames[i] * 1600
                     with (w / f"pcm-{i}.raw").open("rb") as segment:
                         shutil.copyfileobj(segment, combined)
                 combined.truncate(sum(frames) * 1600 * 4)
+            if "audio_spine" in c:
+                ff("-ss",c["cuts"][0]["in"],"-protocol_whitelist","file","-format_whitelist","mov",
+                   "-i",assets[c["audio_spine"]][0],"-map","0:a:0","-af",
+                   f"aresample=48000:async=1:first_pts=0,atrim=end_sample={sum(sizes)}",
+                   "-ac","2","-f","s16le",w/"sound.raw")
+                need((w/"sound.raw").stat().st_size == sum(sizes)*4, "incomplete continuous audio spine")
+                with (w/"sound.raw").open("ab") as pcm:
+                    pcm.truncate(sum(frames)*6400)
+            if "music_bed" in plan:
+                from music_bed import mix
+                mix(w,plan["music_bed"],c["cuts"],sum(frames))
             (w / "list.txt").write_text(
                 "".join(f"file s{i}.mp4\nduration {n / 30:.9f}\n" for i, n in enumerate(frames))
             )
@@ -918,6 +959,9 @@ def render(plan, selection, root, out, proof=False, fixture_mode=False, *, cache
                 cwd=w,
             )
             audio_timeline = packet_integrity(w / "draft.mp4", sum(frames))
+            if "music_bed" in plan:
+                from export_evidence import mix_meter
+                mix_meter(w/"draft.mp4")
             info = inspect(w / "draft.mp4")
             timing = [0]
             elapsed = 0

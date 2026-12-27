@@ -182,3 +182,33 @@ def validate(plan, facts):
         signature = tuple(r["id"] for r in anchors)
         require(signature not in fingerprints and norm(c["story"]) not in takeaways, "duplicate narrative evidence/takeaway")
         fingerprints.add(signature);takeaways.add(norm(c["story"]))
+
+
+def picture_track(concept, assets, frames, observations, private):
+    """Validate frame-addressed picture overrides against the continuous spoken edit."""
+    if "audio_spine" not in concept:
+        require("picture_track" not in concept, "picture track needs an audio spine")
+        return
+    cuts = concept["cuts"]
+    cursor = cuts[0]["in"]
+    for beat in cuts:
+        require(beat["asset"] == concept["audio_spine"] and beat["in"] == cursor
+                and beat["sound"] == "original" and not beat.get("hold_last"),
+                "spine beats must partition one continuous cleared recording")
+        cursor = beat["out"]
+    rows = concept.get("picture_track", [])
+    require(isinstance(rows, list) and len(rows) <= 25, "invalid picture track")
+    end = 0
+    for row in rows:
+        start, stop, offset = row["start_frame"], row["end_frame"], row.get("offset_frames", 0)
+        require(all(type(n) is int for n in (start, stop, offset))
+                and (offset == 0 or 5 <= abs(offset) <= 10)
+                and end <= start+offset < stop+offset <= frames, "invalid picture interval")
+        end = stop+offset
+        asset, source = row["asset"], row["source_in"]
+        require(asset in assets and type(source) in (int, float) and 0 <= source
+                and source+(stop-start)/30 <= assets[asset][1]["duration"], "cutaway outside media")
+        if private:
+            require(any(r["id"] == row.get("observation") and r["asset"] == asset
+                        and r["in"] <= source and r["out"] >= source+(stop-start)/30
+                        for r in observations), "cutaway needs a reviewed source interval")

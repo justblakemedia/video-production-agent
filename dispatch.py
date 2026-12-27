@@ -98,6 +98,8 @@ def rough_board(private, row, catalog):
                  concept=w.read(folder / "selection.json")["concept"], beats=beats,
                  rough_sha256=row["render_sha256"], contact_sha256=w.sha(folder / "contact.jpg"),
                  sample_rate=48000, fps=30, publication_authorized=False)
+    edl = w.read(folder/"edit-list.json")
+    board.update({k:edl[k] for k in ("audio_spine","picture_track","music_bed") if k in edl})
     return dict(board, storyboard_sha256=w.digest(board)), plan
 
 

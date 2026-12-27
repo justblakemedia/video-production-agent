@@ -11,3 +11,5 @@ Start with a specific post key, observation date, account, source and measuremen
 When the post itself is available and cleared, attach these five tags to that post's evidence. Record hook format, visual framing, topic angle, pacing and payoff. Cite the exact opening or time range behind each tag. Leave anything you cannot observe untagged. A caption alone cannot establish camera framing or rhythm.
 
 Example tags for an observed demonstration are `hook:result-first`, `frame:macro`, `angle:prevent-a-tear`, `pacing:three-steps` and `payoff:clean-edge`. For a future test, hold length and audience constant and vary the first shot. High views alone establish neither retention nor causal lift.
+
+Use the approved style_profile from the assigned brand kit when present. Report within-sample pacing, hooks and exceptions with their source post IDs. The owner chose the reference sample. Keep missing counts null and distinguish an observed pattern from an account-wide lift or baseline.
