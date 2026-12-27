@@ -79,7 +79,7 @@ def route(host,job,ver,catalog):
         "skill_state":"read-by-router-not-run","music_state":"not-requested" if not optional else "dry-run-only-no-provider-grant",
         "visual_style":"documented-reference-not-render-verified" if "video-style" in refs else "default-review-proxy-not-brand-approved",
         "channel_treatment":"plan-only-inspect-export-to-verify","provider_called":False,"publication_authorized":False}
-    creative = research.build(receipt, records)
+    creative = research.build(receipt, records, host=host)
     if creative:
         receipt["research_sha256"] = w.digest(creative)
         pack["research"] = texts(["researcher","research","rules"])
@@ -97,11 +97,18 @@ def match_plan(plan,packet,records):
         w.need(isinstance(sha,str) and re.fullmatch("[a-f0-9]{64}",sha) and shoot.get(key)==sha and grants.get("sha256")==sha,"source not in scoped shoot and rights inventory")
         uses=grants.get("uses"); w.need(isinstance(uses,list) and 1<=len(uses)<=3 and all(isinstance(u,str) and u in {"review","organic","paid"} for u in uses) and len(set(uses))==len(uses),"invalid rights use-list")
         w.need(grants.get("private_edit") is True and plan["usage"] in uses and (packet["intent"]!="paid" or "paid" in uses),"source use not granted")
+    if not workspace.LAB:
+        import transcribe
+        transcribe.match(plan, packet, shoot)
     if packet["intent"]=="paid":
         w.need(w.digest(plan.get("paid_brief"))==records["paid-brief"].get("brief_sha256"),"paid brief not granted for this plan")
 
 def runtime_receipt(host,rid,role,packet,artifact,editor=None):
     # Host-owned adapter record, not a model's self-report or a browser body.
+    w.need(rid, "missing " + role + " run receipt. Have the host attest the assigned run first")
+    w.key(rid)
+    w.need((host/"trusted-runs"/(rid+".json")).is_file(),
+           role + " run receipt unavailable. Check the host run assignment")
     r=load_record(host/"trusted-runs",rid)
     w.need(r.get("schema")==1 and r.get("role")==role and r.get("route_sha256")==w.digest(packet)
            and r.get("artifact_sha256")==artifact,"runtime receipt binding mismatch")

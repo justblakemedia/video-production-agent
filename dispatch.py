@@ -1,8 +1,10 @@
 """Owner-local dispatch adapter. Not a network endpoint or a certified agent route."""
+import sys
+sys.dont_write_bytecode = True
 import workspace
 
 
-import fcntl, json, os, shutil, sys, tempfile
+import fcntl, json, os, shutil, tempfile
 from pathlib import Path
 import cut_engine as w
 import review_state as review
@@ -11,6 +13,7 @@ import producer_packet
 import drive_batch
 import joblog
 import benchmark
+import research
 
 MODES = {"synthetic", "private-owner", "internal-proof"}
 OPS = {
@@ -121,6 +124,8 @@ def _dispatch(host, request):
             else {"event_id"}
         )
     )
+    if "event_id" in expected and set(request) == expected - {"event_id"}:
+        raise ValueError("provide the authenticated host event_id for " + op)
     w.need(set(request) == expected, "unexpected request fields")
     out = host / "state"
     out.mkdir(exist_ok=True, mode=0o700)
@@ -143,11 +148,13 @@ def _dispatch(host, request):
                     continue
                 state = "unresolved_current" if v == "?" else record(d, v)["state"]
                 counts[state] += 1
-        return {"schema": 3, "counts": counts}
+        return {"schema": 3, "counts": counts, "publication_authorized": False}
     job = w.key(request["work_id"])
     version = w.key(request["version"])
     w.need(version != "current", "reserved version name")
     allowed = record(host / "catalog", job)
+    if op == "prepare" and version in allowed.get("routing", {}) and version not in allowed["versions"]:
+        raise ValueError("prepare requires a host-pinned plan and editor run receipt for this version")
     w.need(
         allowed["client_id"] == workspace.CLIENT
         and (
@@ -216,6 +223,15 @@ def _dispatch(host, request):
         negative = False
         if op not in ("prepare", "storyboard", "inspect-export"):
             w.need(row, "prepare job first")
+            if op == "deliver":
+                w.need(row["state"] not in ("rights_hold", "needs_changes"),
+                       "delivery not authorized. Resolve the hold in a new reviewed revision")
+                w.need(row["state"] in ("reviewed", "delivered") and row.get("critic_reference")
+                       and row.get("disposition") == "pass",
+                       "delivery not authorized. Obtain an independent critic pass on this exact export first")
+            if op == "review":
+                w.need(row.get("render_sha256"), "select or revise a private draft before review")
+            w.need(request.get("event_id"), "provide the authenticated host event_id for " + op)
             event_id = w.key(request["event_id"])
             e = record(host / "trusted-events", event_id)
             w.need(
@@ -247,6 +263,7 @@ def _dispatch(host, request):
                 and w.digest(live_packet) == w.digest(packet),
                 "Drive job route changed during operation",
             )
+            routing.match_plan(plan, live_packet, live_docs)
             if research_review:
                 w.need(routing.research_gate(host, live, live_packet, live_docs) == research_review,
                        "research review changed during operation")
@@ -532,6 +549,8 @@ def _dispatch(host, request):
                     and row["state"] in ("reviewed", "delivered"),
                     "private review delivery not authorized",
                 )
+                if mode == "private-owner":
+                    w.historical_export(mp4.parent, row["render_sha256"])
                 folder = private / "delivery"
                 folder.mkdir(mode=0o700, exist_ok=True)
                 target = folder / (row["render_sha256"] + ".mp4")
@@ -550,6 +569,8 @@ def _dispatch(host, request):
                         if os.path.exists(tmp.name):
                             os.unlink(tmp.name)
                 w.need(w.sha(target) == row["render_sha256"], "delivery readback mismatch")
+                if mode == "private-owner":
+                    research.record_delivery(row, plan, mp4.parent)
                 row["state"] = "delivered"
         if not negative:
             check_current_drive()
@@ -562,6 +583,8 @@ def _dispatch(host, request):
             "work_id": job,
             "version": version,
             "render_sha256": row.get("render_sha256"),
+            **({"deliverable_ref": research.delivery_ref(row["deliverable"])}
+               if op == "deliver" and "deliverable" in row else {}),
             "publication_authorized": False,
         }
 
@@ -606,5 +629,7 @@ if __name__ == "__main__":
         raw = sys.stdin.read(4097)
         w.need(len(raw) <= 4096, "oversized request")
         print(json.dumps(dispatch(sys.argv[1], json.loads(raw))))
-    except (ValueError, KeyError, OSError, StopIteration) as e:
-        sys.exit(f"HELD: {e}")
+    except (ValueError, KeyError, OSError, StopIteration, TypeError, AttributeError) as e:
+        reason = str(e) if isinstance(e, ValueError) else "check the assigned host records and files"
+        print(json.dumps(dict(state="held", reason=reason, publication_authorized=False)))
+        sys.exit(f"HELD: {reason}")

@@ -1,5 +1,7 @@
 # Trusted operator contract
 
+See [QUICKSTART.md](QUICKSTART.md) for setup, the local intake adapter and transcript file format. Every private spoken edit needs a host-reviewed transcript per source and version. Store only operator-verified spans, and bind the returned content pins to the plan before attesting the editor run.
+
 ## Workspace
 
 Provision one private Unix account or isolated volume per tenant. One process serves exactly one workspace. Keep the code read-only and state outside it. The workspace and profile must be owned by the current user, with modes 0700 and 0600. Set CUTDESK_HOME to that absolute directory, with no links. Create profile.json there using the following shape and your own opaque keys.
@@ -33,5 +35,9 @@ printf '%s\n' '{"op":"route","work_id":"example","version":"v1"}' | /usr/bin/pyt
 2. Use inspect-drive-sources for sealed batches or inspect-sources for an already approved local inventory. The producer packet contains facts and three stills per source. This is not full-motion analysis, speech recognition or proof of viewing. Only a separately authorized editor inspects the complete originals, verifies words, proposes timecoded evidence and three distinct openings, or returns an insufficient-footage hold. Bind research_sha256 and creative tags. The host pins the plan and editor run. Prepare returns the available choices.
 3. A trusted select event records the actual operator, source reference, concept and plan hash. Supply only event_id in addition to the operation, job and version. Render a review proxy, inspect storyboard, then revise only under a new version tied to the prior export. The protected trim_candidate.py accepts only work_id and event_id, and stages a reviewed non-speech tail trim or its restore. Explicitly lock the identical storyboard before finishing. Do not replace or silently recreate an unpinned cache entry.
 4. Use [inspect-export](PRODUCTION-READINESS.md) for frame and audio diagnostics. A different critic must watch and hear the actual file. Compare [the rubric](BENCHMARK.md) with host evidence and submit review. A correction binds the exact export and timestamped notes. Resolve it in a new revision, up to two retries. A rights hold can always block an existing artifact. A positive verdict plus owner authorization permits deliver to the local owner directory only. It never authorizes distribution. Withdrawal blocks future operations but cannot recall existing copies.
+
+## Delivery history
+
+A successful private `deliver` commits the verified cut record and digest with the version row after local MP4 readback. Save its `deliverable_ref` for future approved use. When projecting a new analytics revision, supply up to 60 distinct references as `deliverables=[ref]` to `research.project`. The brief checks each assigned version and digest. A rights hold, interrupted write or changed record blocks reuse. Keep the old analytics revision and original verifier for historical jobs. Never backfill a missing delivery time from a file timestamp.
 
 The host adapter must verify identities, approved source truth, real reads and the actual playback itself. The dispatcher checks host-owned records, not provider signatures. There is no real runner registry or publisher here. Do not promote a test adapter. Review manifest changes explicitly and repin the Git blobs after reviewing the affected instructions. Archive pinned historical verifiers separately. Assign new jobs to one upstream only after tenant, rollback, real reviewer, deployment and owner acceptance.

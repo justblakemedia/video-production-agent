@@ -71,7 +71,7 @@ def build(host,private,job,version,allowed,*,require_drive=False):
             next_role={"name":"short-form-video-editor","required_skill_reads":route["role_packets"]["editor"],"assignment":"Inspect original footage and draft three distinct, source-timed concepts. Stills are navigation aids, not proof of full viewing or listening."},
             sources=sources,state="awaiting_authenticated_editor",model_invoked=False,provider_called=False,publication_authorized=False)
         if checked:
-            packet["creative_brief"] = r.research.build(route, docs)
+            packet["creative_brief"] = r.research.build(route, docs, host=host)
             packet["research_review"] = checked
         if drive is not None:packet["drive_batch"]=drive
         digest=w.digest(packet);target=parent/digest;w.save(tmp/"packet.json",packet)

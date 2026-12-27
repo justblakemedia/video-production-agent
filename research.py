@@ -1,4 +1,4 @@
-"""Private editor brief from assigned, versioned aggregate projections. No writes or provider calls."""
+"""Private editor brief from assigned, versioned aggregate projections. No provider calls."""
 import workspace
 
 import re
@@ -40,7 +40,58 @@ def paid_context(summary, now):
     return {k: summary[k] for k in (*fields, "source_ref", "period", "revision", "checked")}
 
 
-def build(route, docs):
+def delivery_ref(record):
+    return dict(work_id=record["work_id"], version=record["version"], sha256=w.digest(record))
+
+
+def record_delivery(row, plan, folder):
+    """Commit with the existing per-version transaction, never through a second writer."""
+    selection = w.read(folder/"selection.json")
+    chosen = w.accept(plan, selection)
+    prior = row.get("deliverable")
+    w.need((prior is not None) == (row["state"] == "delivered"),
+           "delivery history missing or inconsistent. Check the original verifier")
+    record = dict(work_id=row["work_id"], version=row["version"], render_sha256=row["render_sha256"],
+                  concept=chosen["id"], recipe=chosen["template"], metrics_status="pending",
+                  delivered_at=prior["delivered_at"] if prior else datetime.now(timezone.utc).isoformat())
+    if prior is None:
+        row["deliverable"] = record
+        row["deliverable_sha256"] = w.digest(record)
+    else:
+        w.need(prior == record and row.get("deliverable_sha256") == w.digest(record),
+               "immutable deliverable changed")
+
+
+def assigned_deliveries(host, refs):
+    """Read only the exact private versions assigned to this analytics revision."""
+    w.need(isinstance(refs, list) and len(refs) <= 60, "invalid deliverable sample")
+    if not refs:
+        return
+    root = workspace.bind(host)/"state"
+    seen = set()
+    for ref in refs:
+        w.need(isinstance(ref, dict), "invalid deliverable reference")
+        job, version = w.key(ref.get("work_id")), w.key(ref.get("version"))
+        folder = root/job
+        path = folder/(version+".json")
+        w.need((job, version) not in seen and version != "current" and not folder.is_symlink()
+               and not (folder/".review-write").exists() and path.is_file() and not path.is_symlink(),
+               "duplicate or unavailable deliverable")
+        seen.add((job, version))
+        row = w.read(path)
+        item = row.get("deliverable")
+        w.need(row.get("state") == "delivered" and row.get("mode") == "private-owner"
+               and row.get("disposition") == "pass" and isinstance(item, dict)
+               and set(item) == {"work_id","version","render_sha256","concept","recipe","delivered_at","metrics_status"}
+               and item["metrics_status"] == "pending" and delivery_ref(item) == ref
+               and row.get("deliverable_sha256") == ref["sha256"]
+               and (row["work_id"], row["version"], row["render_sha256"]) == (job, version, item["render_sha256"]),
+               "deliverable changed or held")
+        yield dict(item, source="local-owner-review", observed=counts({}),
+                   retention=None, attribution="unknown")
+
+
+def build(route, docs, *, host=workspace.HOME):
     brief = docs["brief"]
     if "strategy" not in brief and "analytics" not in docs:
         return None
@@ -99,6 +150,7 @@ def build(route, docs):
                            checked=row["checked"], observed=counts(row.get("metrics", {})),
                            retention=None, attribution="unknown"))
     w.need(set(tags) <= keys, "creative tags lack exact post evidence")
+    ledger.extend(assigned_deliveries(host, a.get("deliverables", [])))
     return dict(schema=1, author=w.key(s.get("author")), business=s["business"], voice={
         k: voice[k] for k in ("source_ref","revision","direction","avoid")},
         audience=s["audience"], goal=goal, hypothesis=s["hypothesis"], next_check=s["check"],
@@ -124,7 +176,7 @@ def match(plan, packet):
                "keep measured evidence in the reviewed brief")
 
 
-def project(client, revision, checked, tags):
+def project(client, revision, checked, tags, *, deliverables=None):
     """Trusted owner only. Reduce an already-read aggregate client row before staging analytics."""
     w.need(client.get("id") == workspace.CLIENT and type(revision) is int and revision > 0, "wrong feed owner")
     growth = client["organic"]["growth"]
@@ -141,6 +193,7 @@ def project(client, revision, checked, tags):
             row = {k: p[k] for k in ("key","source","checked","publishedAt")}
             rows.append(dict(row, metrics=counts(p.get("metrics") or {})))
     return dict(source_ref="analytics/clients", revision=str(revision),
+                **({"deliverables": deliverables} if deliverables is not None else {}),
                 feed="clients", owner=workspace.CLIENT, checked=checked, tags=tags,
                 version=growth["version"], timezone=growth["timezone"], asOf=growth["asOf"],
                 period={k:growth["period"][k] for k in ("start","end")},

@@ -40,6 +40,12 @@ class Routes(unittest.TestCase):
         common=dict(role=role,route_sha256=w.digest(packet),principal=principal,run_id=run,artifact_sha256=artifact)
         trace=dict(common,issuer="private-host-adapter",skill_reads=skills,context_reads=ctx,export_checks=checks)
         self.save("runner-traces/tr-"+rid,trace);r=dict(common,schema=1,trace_id="tr-"+rid,trace_sha256=w.digest(trace),observed_skill_reads=skills,observed_context_reads=ctx,evidence_kind="host-observed-run");self.save("trusted-runs/"+rid,r)
+    def test_prepare_identifies_missing_editor_receipt(self):
+        self.cat["editor_runs"].clear()
+        self.save("catalog/test", self.cat)
+        with self.assertRaisesRegex(ValueError, "editor.*receipt"):
+            self.call("prepare")
+
     def test_plan_alone_does_not_offer_choices(self):
         self.cat.pop("routing");self.save("catalog/test",self.cat)
         with patch.object(w,"media",return_value=FACTS),self.assertRaisesRegex(ValueError,"routing"):
@@ -138,6 +144,9 @@ class Routes(unittest.TestCase):
         selection=dict(actor="operator-north",decision="select-for-private-draft",source_reference="Simulated identity in temporary test only",plan_sha256=w.digest(self.p),concept=self.p["concepts"][0]["id"])
         sha=event("select","selection",selection=selection)["render_sha256"]
         checks=dict(render_sha256=sha,continuous_sound_on=True,muted_opening=True,phone_size=True,decoded_full_export=True,verdict="READY FOR OWNER REVIEW",dimensions=dict.fromkeys(["story","visuals","pacing","audio","text-accessibility","factual-alignment","technical-integrity"],"PASS"))
+        with self.assertRaisesRegex(ValueError, "independent critic pass"):
+            event("deliver","too-soon",render_sha256=sha,role="private-owner",destination="owner-private-review")
+        self.assertNotIn("deliverable", w.read(self.h/"state/test/v1.json"))
         def review():return event("review","assessment",render_sha256=sha,role="independent-critic",disposition="pass",run_ref="reviewer",evidence=["Synthetic adapter test; no human review."])
         if with_research:
             self.receipt(q,"critic",sha,"reviewer","fact-checker","test-c",checks)
@@ -159,6 +168,36 @@ class Routes(unittest.TestCase):
         self.receipt(q,"critic",sha,"reviewer","test-critic","test-c",checks);self.assertEqual(review()["state"],"reviewed")
         self.assertEqual(event("deliver","delivery",render_sha256=sha,role="private-owner",destination="owner-private-review")["state"],"delivered")
         self.assertEqual(w.sha(self.j/"delivery"/(sha+".mp4")),sha)
+        delivered = w.read(self.h/"state/test/v1.json")["deliverable"]
+        self.assertEqual(delivered, dict(work_id="test", version="v1", render_sha256=sha,
+                         concept=selection["concept"], recipe=self.p["concepts"][0]["template"],
+                         delivered_at=delivered["delivered_at"], metrics_status="pending"))
+        self.call("deliver",event_id="delivery")
+        self.assertEqual(w.read(self.h/"state/test/v1.json")["deliverable"], delivered)
+        state = w.read(self.h/"state/test/v1.json")
+        self.save("state/test/v1", dict(state, deliverable=dict(delivered, delivered_at="2000-01-01T00:00:00Z")))
+        with self.assertRaisesRegex(ValueError, "deliverable"):
+            self.call("deliver", event_id="delivery")
+        self.save("state/test/v1", state)
+        if with_research:
+            import research
+            self.assertEqual(self.call("route"), q)
+            docs = copy.deepcopy(self.docs)
+            metrics = docs["analytics"]["channel"]["posts"]["rows"][0]["metrics"]
+            metrics["shares"] = 0
+            docs["analytics"]["deliverables"] = [dict(work_id="test", version="v1",
+                                                      sha256=w.digest(delivered))]
+            post, pending = research.build(q, docs, host=self.h)["learning_ledger"]
+            self.assertEqual(post["observed"]["shares"], 0)
+            self.assertIsNone(post["observed"]["comments"])
+            self.assertEqual(pending["render_sha256"], sha)
+            self.assertEqual(pending["metrics_status"], "pending")
+            self.assertTrue(all(v is None for v in pending["observed"].values()))
+            self.assertIsNone(pending["retention"])
+            self.assertEqual(pending["attribution"], "unknown")
+            docs["analytics"]["deliverables"][0]["sha256"] = "0"*64
+            with self.assertRaisesRegex(ValueError, "deliverable"):
+                research.build(q, docs, host=self.h)
         self.idx["objects"].pop("rights");self.save("context/current",self.idx)
         with self.assertRaisesRegex(ValueError,"stale or withdrawn"):self.call("deliver",event_id="delivery")
         hold=event("review","stop",render_sha256=sha,role="rights-owner",disposition="rights_hold",owner="rights-owner",evidence=["Synthetic test withdrawal."],notes=[{"at_ms":0,"reason":"Rights withdrawn"}])

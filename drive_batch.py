@@ -67,6 +67,14 @@ def file_inventory(folder_id, listing, verified, audience):
     need(set(verified)=={x["file_id"] for x in found.values()},"unexpected materialized bytes")
     return [found[k] for k in sorted(found)]
 
+def filenames(files):
+    need(isinstance(files, dict) and 1 <= len(files) <= 12
+         and all(type(f) is str and re.fullmatch(r"[A-Za-z0-9_-]{1,100}\.(mp4|mov|m4v)", f, re.I | re.ASCII)
+                 for f in files.values())
+         and len({name.casefold() for name in files.values()}) == len(files),
+         "unsafe or duplicate source filename")
+
+
 def snapshot(binding, event, folder, before, after, verified, docs, *, now=None):
     """Build a canonical source manifest from actual host-observed inputs.
 
@@ -97,6 +105,7 @@ def snapshot(binding, event, folder, before, after, verified, docs, *, now=None)
     need(len({x["sha256"] for x in first}) == len(first), "duplicate source bytes in shoot")
     expected_assets={x["asset_id"]:x["sha256"] for x in first}
     need(docs["shoot"].get("assets")==expected_assets and set(docs["shoot"].get("files") or {})==set(expected_assets),"Drive batch not assigned to the current shoot")
+    filenames(docs["shoot"]["files"])
     grants=docs["rights"].get("assets")
     need(isinstance(grants,dict) and set(grants)==set(expected_assets),"rights record does not cover exact batch")
     for ident,sha in expected_assets.items():
@@ -148,6 +157,8 @@ def _observed(driver, binding, ids, prior=None):
     """Require provider hashes before asking for bytes. Only the trusted driver sees IDs."""
     event, folder, listing = driver.observe(dict(binding), tuple(ids))
     need(folder.get("trashed") is False and not folder.get("drive_id"), "folder unavailable")
+    need(isinstance(listing.get("files"), list) and 1 <= len(listing["files"]) <= 12,
+         "sealed batch must have 1-12 direct clips")
     claimed = {}
     for row in listing["files"]:
         need(row.get("trashed") is False and not row.get("drive_id") and row.get("sha256_checksum"),
@@ -156,6 +167,25 @@ def _observed(driver, binding, ids, prior=None):
                                   modified_time=row["modified_time"])
     need(set(claimed)==set(ids), "wrong source set")
     return dict(event=event, folder=folder, before=prior or listing, after=listing, verified_bytes=claimed)
+
+
+def candidate(binding, docs, driver):
+    """Compute a proposal only. The authenticated host must seal this digest separately."""
+    import time
+    ids = docs["shoot"]["drive_ids"]
+    need(not workspace.LAB and type(docs["rights"].get("expires")) is int
+         and docs["rights"]["expires"] > time.time(), "unexpired private assignment required")
+    need(isinstance(ids, dict) and 1 <= len(ids) <= 12 and set(ids) == set(docs["shoot"]["files"])
+         and all(asset_id(fid) == key for key, fid in ids.items()), "unassigned Drive ID")
+    need(binding["client"] == workspace.CLIENT and binding["owner_project"] == workspace.PROJECT,
+         "wrong connector scope")
+    filenames(docs["shoot"]["files"])
+    observed = _observed(driver, binding, ids.values())
+    manifest = snapshot(binding, observed["event"], observed["folder"], observed["before"],
+                        observed["after"], observed["verified_bytes"], docs)
+    sha = digest(manifest)
+    return dict(job_id="desk-"+sha[:28], manifest_sha256=sha, state="awaiting_authenticated_seal",
+                publication_authorized=False)
 
 
 def stage(host, job, version, driver):
@@ -188,8 +218,7 @@ def stage(host, job, version, driver):
         binding = shoot["drive_batch"]["binding"]
         need(isinstance(ids,dict) and 1<=len(ids)<=12 and set(ids)==set(files)
              and all(asset_id(v)==k for k,v in ids.items()), "unassigned Drive ID")
-        need(all(re.fullmatch(r"[A-Za-z0-9_-]{1,100}\.(mp4|mov|m4v)", f, re.I) for f in files.values())
-             and len(set(files.values()))==len(files), "unsafe source filename")
+        filenames(files)
         need(binding["client"]==workspace.CLIENT and binding["owner_project"]==workspace.PROJECT,
              "wrong connector scope")
         def still_authorized():

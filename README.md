@@ -1,5 +1,7 @@
 # Cut Desk • private beta
 
+**[Start here](QUICKSTART.md)** to check your workstation, run a synthetic shoot through private delivery and connect your own host.
+
 A Linux workstation can turn a reviewed, source-timed plan into a vertical private cut. This package contains a generated browser exercise and a private operator dispatcher with a local owner review page. They run in separate workspaces. There is no hosting, platform login, automatic ingestion, publishing action or paid generation.
 
 **Review an existing private job** with [the owner handoff](OWNER-REVIEW.md). A trusted host pins the exact revisions and operator. Use `owner_review.py` on the same workstation. Browser requests remain separate from trusted events.

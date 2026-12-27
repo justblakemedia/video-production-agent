@@ -41,7 +41,7 @@ class CloudFlow(unittest.TestCase):
                     self.assertIn("not authorized",call("deliver",False,**da));call("review",**ra);self.assertEqual(call("deliver",**da),call("deliver",**da))
                     self.assertEqual(w.sha(private/"delivery"/(digest+".mp4")),digest)
                     before=digest
-            self.assertEqual(call("status"),{"schema":3,"counts":{"awaiting_selection":0,"awaiting_critic":0,"needs_changes":0,"rights_hold":0,"reviewed":0,"delivered":0,"unresolved_current":0}})
+            self.assertEqual(call("status"),{"schema":3,"publication_authorized":False,"counts":{"awaiting_selection":0,"awaiting_critic":0,"needs_changes":0,"rights_hold":0,"reviewed":0,"delivered":0,"unresolved_current":0}})
             # Same protected catalog, unexpected retrospective promotion never authorizes anything.
             catalog=host/"catalog"/"sample-b.json";original=w.read(catalog);tampered=dict(original,mode="private-owner");w.save(catalog,tampered)
             self.assertIn("drift",call("status",False));self.assertIn("drift",call("prepare",False,work_id="sample-b",version="a"))

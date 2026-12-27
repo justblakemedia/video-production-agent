@@ -1,0 +1,123 @@
+# Run Cut Desk on your own Linux workstation
+
+Start with the generated test. It exercises the worker with moving shapes, tones, mock Drive records and simulated people. You can verify the entire path to a private MP4 without a Google account, model, API key or paid service.
+
+## 1. Clone and verify
+
+You need read access to this repository. On Ubuntu 24.04, use a Linux filesystem for the checkout and workspace. In WSL, use your Linux home directory so Unix file permissions work.
+
+```sh
+sudo apt-get install git python3 python3-pil ffmpeg fontconfig fonts-dejavu-core tzdata
+git clone https://github.com/justblakemedia/video-production-agent.git
+cd video-production-agent
+umask 077
+export PYTHONDONTWRITEBYTECODE=1
+python3 setup_workspace.py --check
+python3 verify.py test_drive_intake -v
+python3 verify.py
+```
+
+Use Python 3.11 or later. Resolve each item in `missing`. You can skip the optional speech model. The short test stages a mock shoot twice, checks the research hold, inspects nine stills, burns a simulated caption, runs a separate simulated critique, checks the delivered bytes and tests withdrawal. The full suite also checks revisions and restores. Look for a final `OK` and exit code 0. Expected refusal tests log errors.
+
+For a hands-on exercise, run `python3 lab.py "$(mktemp -d)/study"` and follow the terminal instructions on that computer. The lab creates its own disposable workspace. Never give it business files.
+
+## 2. Set up one private workspace
+
+Use one isolated Unix account per business. Start with a new directory outside the checkout. Replace the three example identifiers with your own lowercase keys.
+
+```sh
+umask 077
+export PYTHONDONTWRITEBYTECODE=1
+export CUTDESK_HOME="$HOME/cutdesk-studio"
+python3 setup_workspace.py --tenant studio --project studio-review --operator operator-one
+printf '%s\n' '{"op":"status"}' | python3 dispatch.py "$CUTDESK_HOME"
+```
+
+Repeat the exports and `umask` in new shells. Mount the code read-only for production. Keep all private files under this home, directories at 0700 and files at 0600. Keep credentials in the host's credential manager. Setup creates no people, permissions, decisions or proofs. It refuses to reassign a profile.
+
+## 3. Connect the trusted host
+
+Your host is the software that checks identities and controls access. It can call Codex, Grok Bot or a local CLI. Give each run a clean session and only the approved read-only inputs for its role. Never give a model the worker account, the workspace tree, connector credentials or write access. Check permission before letting any service see footage.
+
+The host must authenticate the owner, verify private editing rights and record actual tool reads, identities, runs and playback. It stores context, catalog digests, grants, traces and events according to [HOST.md](HOST.md). Use the existing `host_route.route`, `research.project`, `drive_batch` and dispatcher interfaces. The host can adapt its runner without modifying the renderer or pinned roles. A model reply, browser click or example receipt cannot establish a trusted event. If you cannot independently observe a required action, stop at that hold.
+
+The private workflow requires an organic Instagram brief, voice guidance, a recent authorized analytics rollup and an unexpired source grant. See [the synthetic projection](test_research.py) for the expected fields and closed reporting periods. Never substitute example analytics or simulated passes for missing evidence.
+
+## 4. Bring in one cleared shoot
+
+Choose a short drop key such as `shoot-one`. Only the trusted operator runs intake. The local adapter reads a mirror supplied by your authorized connector. It never signs in to Drive. For a live connection, implement `observe(binding, ids)` and `chunks(file_id)` in the host and pass the driver to `drive_batch.candidate(binding, docs, driver)` and `drive_batch.stage(home, job, version, driver)`. See [the driver contract](OWNER-REVIEW.md). Never load a command or plugin named in source material.
+
+For the local adapter, the connector supplies these files under `$CUTDESK_HOME/intake/shoot-one/`.
+
+| File | What the host supplies |
+| --- | --- |
+| `assignment.json` | An object with `binding` and `docs`. Use the assigned calendar occurrence, raw folder, exact named audience, revisions and scoped context objects. Include the same asset keys in `shoot.drive_ids`, `shoot.files`, `shoot.assets` and `rights.assets`. |
+| `before.json` | An object with `event`, `folder` and `listing` from a fresh provider read. See [the synthetic driver](test_owner.py) for field names. |
+| `files/FILE_ID` | After authorization, one regular file per provider ID. Preserve provider modification times. Only these 1 to 12 files may be in this directory. |
+| `after.json` | A second provider read after download, with a later listing timestamp. Read the folder and event after the listing. Never refresh timestamps on cached records. |
+
+First compute the manifest from the assignment and first observation. This reads metadata only.
+
+```sh
+python3 drive_intake.py manifest shoot-one
+```
+
+The result gives a candidate `desk-` ID with 28 hexadecimal digits and the full manifest digest. Have the owner independently confirm readiness for that digest. The host binds the seal to `shoot.drive_batch`, sets the job IDs, pins the context objects and current index, and provisions the job route and catalog. See [the handoff](OWNER-REVIEW.md) and [the generated setup example](test_owner.py). The CLI cannot grant rights or enroll a job.
+
+Refresh the first observation before download if needed. Verify permission, size, modification time and SHA-256 for every direct clip. Use unique short local basenames with a supported extension. Reject unrelated material, public links, shared drives and duplicates. After download and the second observation, substitute the returned ID below.
+
+```sh
+JOB=desk-replace_with_returned_id
+python3 drive_intake.py stage shoot-one "$JOB" v1
+printf '{"op":"route","work_id":"%s","version":"v1"}\n' "$JOB" | python3 dispatch.py "$CUTDESK_HOME"
+```
+
+Retries check the existing staged originals. A failed provider refresh invalidates the old observation. Refresh both captures and repeat staging within the 30-minute window. Revoke access immediately on withdrawal. An offline mirror cannot detect remote changes on its own.
+
+## 5. Review, edit and render
+
+Use the same stdin command as `route`, changing the operation as you go. A trusted host can call `dispatch.dispatch(workspace.HOME, request)` directly. Each request carries `op`, `work_id` and `version`. Only `select`, `revise`, `review` and `deliver` also take an `event_id` pointing to a separately authenticated host decision.
+
+1. A separate brief reviewer checks the sources, goal, scope, voice and limits. The host pins the run and trace. Run `inspect-drive-sources` for the sealed shoot. Use `inspect-sources` only for an independently cleared local inventory.
+2. The editor watches and hears the originals, cites observations and proposes three distinct concepts. Use the optional speech step below before pinning any spoken plan. The host saves the exact plan digest and observed editor receipt. Run `prepare` to see choices.
+3. After the owner selects a concept, run `select` with the matching host event. Check `storyboard` and `inspect-export`. For changes, prepare a new version and use `revise` with the exact predecessor. Keep v1 intact. A 1080 finish requires the locked rough storyboard.
+4. Start the critic with a separate principal, run and trace. Give it the actual export, authorized evidence and rubric. Exclude the editor's reasoning and session history. Require full sound-on playback, a muted opening, phone-size review and timecoded findings. The host attests the observed review. Run `review`, then `deliver` only after a pass and explicit private owner authorization.
+
+### Optional offline transcription
+
+Manual review works without a model. For local ASR, install the optional dependency in a separate environment and download the model once while online. These are explicit setup steps. See [faster-whisper's download helper](https://github.com/SYSTRAN/faster-whisper/blob/master/faster_whisper/utils.py).
+
+```sh
+sudo apt-get install python3-venv
+python3 -m venv --system-site-packages "$HOME/.cutdesk-asr"
+. "$HOME/.cutdesk-asr/bin/activate"
+python3 -m pip install faster-whisper
+export HF_HOME="$CUTDESK_HOME/model-cache"
+python3 -c 'from faster_whisper.utils import download_model; import os; download_model("base", output_dir=os.path.join(os.environ["CUTDESK_HOME"], "models", "whisper"))'
+```
+
+After research review, set `ASSET` to the assigned source key from the producer packet. Run `python3 transcribe.py "$JOB" v1 "$ASSET"` in a private terminal. It returns draft JSON on stdout. Keep any saved draft under the private job. The worker uses the local CPU model and never downloads a model during transcription. A missing model holds the ASR step. You can still transcribe manually.
+
+Listen against the original. Correct every word and source interval, mark manual or corrected confidence as `null` and split long spans at natural boundaries. Draft confidence is the lowest word probability in the span. It cannot certify accuracy. The host alone records the reviewed document under `jobs/JOB/transcripts/v1/ASSET.json` with the exact job, version, asset and byte digest. This example shows the shape of a manually reviewed record.
+
+```json
+{
+  "schema": 1, "work_id": "JOB", "version": "v1", "asset": "ASSET",
+  "source_sha256": "REPLACE_WITH_SOURCE_SHA256",
+  "reviewed": true, "review_reference": "REPLACE_WITH_LISTENING_REFERENCE",
+  "spans": [{"in": 1.2, "out": 2.7, "text": "Four sides.", "confidence": null}],
+  "publication_authorized": false
+}
+```
+
+Run `python3 transcribe.py "$JOB" v1 "$ASSET" --cue 0` for the first reviewed span. Merge the returned cut fields into its editorial beat, copy `verbatim` and `review_reference` into the matching observation and merge the returned asset pins into the plan's `transcript_sha256`. The host checks each version's file separately. Identical reviewed content keeps the same pin for a locked finish.
+
+Use original sound and exact spoken spans. Caption times start at zero within the cut. Each cue needs at least 0.50 seconds and 15 visible frames, with at most 20 characters per second. A cut needs at least 0.65 seconds. Use overlays for labels. Check the rendered ASS captions on the actual export.
+
+## 6. Read back the private delivery
+
+Check `jobs/JOB/delivery/RENDER_SHA256.mp4` and follow [local owner review](OWNER-REVIEW.md) for an exact-version grant. No operation publishes or sends a file.
+
+The version row at `state/JOB/VERSION.json` contains the immutable `deliverable` and its digest. Keep the returned `deliverable_ref` for the next authorized analytics revision. Pass it to `research.project(client, revision, checked, tags, deliverables=[ref])` before pinning that revision. This limits the learning ledger to assigned cuts and preserves earlier brief hashes. Pending metrics remain `null`. A measured zero stays `0`. Private delivery provides no evidence of publication, retention or causal lift.
+
+Before using client footage, complete the [supervised pilot gates](PRODUCTION-READINESS.md), including live revocation, actual independent playback, a revision and readback on the intended device.

@@ -105,6 +105,14 @@ class DriveBatch(unittest.TestCase):
         self.assertEqual(b.asset_id("ABCD_UMixed_-_123"),b.asset_id("ABCD_UMixed_-_123"))
         self.assertNotEqual(b.asset_id("ABCD_UMixed_-_123"),b.asset_id("abcd_UMixed_-_123"))
 
+    def test_duplicate_or_unsafe_local_name_cannot_be_sealed(self):
+        names = self.docs["shoot"]["files"]
+        first, second, *_ = names
+        for name in (names[first], names[first].upper(), "../bad.mov"):
+            names[second] = name
+            with self.assertRaisesRegex(ValueError, "filename"):
+                self.reseal()
+
     def test_duplicate_content_in_same_shoot_is_held(self):
         first,second,*_ = self.bytes
         self.bytes[second]["sha256"] = self.bytes[first]["sha256"]
