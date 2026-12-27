@@ -136,7 +136,24 @@ def verify(route, docs, observation=None, *, required=False, now=None):
     manifest=snapshot(b,observation["event"],observation["folder"],observation["before"],observation["after"],observation["verified_bytes"],docs,now=now)
     sha=digest(manifest);job="desk-"+sha[:28]
     seal=batch["seal"]
-    need(isinstance(seal,dict) and set(seal)=={"trusted_host_event","actor","assignment_id","shoot_completed","manifest_digest","at"} and seal["trusted_host_event"] is True and b["audience"].get(seal["actor"]) in ("owner","writer") and seal["assignment_id"]==b["assignment_id"] and seal["shoot_completed"] is True and instant(observation["event"]["end"])<=instant(seal["at"])<=now and seal["manifest_digest"]==sha,"missing or stale authenticated footage-ready event")
+    need(isinstance(seal, dict), "invalid footage-ready seal")
+    if seal.get("origin") == workspace.SOLO_ORIGIN:
+        from host_route import load_record
+        need(set(seal) == {"origin", "event_id", "event_sha256"} and workspace.CONFIG["mode"] == "solo-operator",
+             "solo intake seal requires solo-operator mode")
+        event_pin = seal["event_sha256"]
+        seal = load_record(workspace.HOME/"trusted-events", seal["event_id"])
+        need(digest(seal) == event_pin, "solo intake approval changed")
+        need(seal.get("origin") == workspace.SOLO_ORIGIN and seal.get("op") == "approve-intake"
+             and seal.get("work_id") == job and seal.get("tenant") == workspace.CLIENT
+             and seal.get("project") == workspace.PROJECT, "solo intake approval scope mismatch")
+    else:
+        need(set(seal) == {"trusted_host_event","actor","assignment_id","shoot_completed","manifest_digest","at"}
+             and seal["trusted_host_event"] is True, "authenticated host intake seal required")
+    need(b["audience"].get(seal["actor"]) in ("owner","writer")
+         and seal["assignment_id"] == b["assignment_id"] and seal["shoot_completed"] is True
+         and instant(observation["event"]["end"]) <= instant(seal["at"]) <= now
+         and seal["manifest_digest"] == sha, "missing or stale footage-ready decision")
     need(route.get("work_id")==job,"sealed batch must reuse its derived private work ID")
     return {"job_id":job,"manifest_sha256":sha,"verified_sources":len(manifest["sources"]),"provider_called":False,"model_invoked":False,"publication_authorized":False}
 

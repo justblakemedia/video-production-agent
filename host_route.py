@@ -19,7 +19,7 @@ def load_record(root, key):
     w.need(not root.is_symlink() and p.is_file() and not p.is_symlink(),"routing record unavailable")
     w.need(p.stat().st_size<=128*1024,"oversized routing record")
     data=w.read(p);w.need(isinstance(data,dict),"invalid routing record")
-    return data
+    return workspace.trusted_event(data) if root.name == "trusted-events" else data
 
 def texts(ids):
     result={}

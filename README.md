@@ -4,7 +4,7 @@
 
 A Linux workstation can turn a reviewed, source-timed plan into a vertical private cut. This package contains a generated browser exercise and a private operator dispatcher with a local owner review page. They run in separate workspaces. There is no hosting, platform login, automatic ingestion, publishing action or paid generation.
 
-**Review an existing private job** with [the owner handoff](OWNER-REVIEW.md). A trusted host pins the exact revisions and operator. Use `owner_review.py` on the same workstation. Browser requests remain separate from trusted events.
+**Review an existing private job** with [the owner handoff](OWNER-REVIEW.md). The trusted operator pins the exact revisions and access grant. Use `owner_review.py` on the same workstation. Browser requests remain separate from trusted events.
 
 ## Open the generated lab locally
 
@@ -35,7 +35,11 @@ The suite generates original geometric clips and diagnostic tones under a dispos
 
 ## Use the private dispatcher
 
-Follow [HOST.md](HOST.md). The host must independently authenticate people and observe agent runs. Role files and test receipts cannot prove a run. The beta supports scoped organic Instagram review. Paid editing, music generation, raw account connections and external delivery are disabled. A missing runner, permission, fresh observation, operator decision or independent review is a hold. The lab does not qualify a real client job.
+**Solo Operator** is the default for a standalone Linux worker used with Grok Bot, Codex, Claude Code or Muse. After an explicit human owner decision, the trusted operator runs `owner_approve.py` for the exact private artifact. This uses the local CLI and workspace.
+
+**Strict Host** is for an external application that authenticates the owner and writes trusted approval events. Set `setup_workspace.py --mode strict-host` when provisioning. Existing `private` profiles still use Strict Host behavior.
+
+Follow [QUICKSTART.md](QUICKSTART.md) for commands and [HOST.md](HOST.md) for the record contract. Both modes require independently observed runs, a critic with a distinct principal and run, and actual playback evidence. Role files and test receipts cannot prove a run. The beta supports scoped organic Instagram review. Paid editing, music generation, raw account connections and external delivery are disabled. A missing runner, permission, fresh observation, operator decision or independent review is a hold. The lab does not qualify a real client job.
 
 Use [production readiness](PRODUCTION-READINESS.md) for the current release gates and the `inspect-export` command. It produces a frame sheet and technical observations without changing review status.
 

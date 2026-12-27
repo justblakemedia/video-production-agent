@@ -113,6 +113,8 @@ def trim(host,req,*,owner_version=None):
         w.need(review.text(ev.get("revision_brief"),480),"operator revision brief required")
     if owner_version is not None:
         fields.update({"operator","owner_request_sha256"})
+    if owner_version is not None and ev.get("origin") == workspace.SOLO_ORIGIN:
+        fields.add("origin")
     w.need(set(ev)==fields and (proposal or undo or ev["op"]=="stage-tail-trim") and ev["work_id"]==job and ev["role"]=="private-editor" and review.text(ev["source_reference"],240),"expected trusted, independently sourced trim event")
     v=w.key(ev["target_version"]);old=w.key(ev["prior_version"]);w.need(old!=v and v!="current" and old!="current","new distinct version required")
     private=d.root_ok(host/"jobs"/job);rowdir=host/"state"/job;w.need(rowdir.is_dir(),"prepare and render source cut first")

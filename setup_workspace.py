@@ -57,6 +57,12 @@ def prerequisites():
     return dict(missing=missing, optional={"faster-whisper": optional}, publication_authorized=False)
 
 
+def matches_profile(existing, requested):
+    if requested["mode"] == "strict-host" and isinstance(existing, dict) and existing.get("mode") == "private":
+        return dict(existing, mode="strict-host") == requested
+    return existing == requested
+
+
 def bootstrap(profile):
     from common import need
     home = Path(os.environ.get("CUTDESK_HOME", ""))
@@ -74,7 +80,7 @@ def bootstrap(profile):
             json.dump(profile, f)
     need(path.is_file() and not path.is_symlink() and path.stat().st_nlink == 1
          and path.stat().st_uid == os.getuid() and path.stat().st_mode & 0o777 == 0o600
-         and path.stat().st_size < 4096 and json.loads(path.read_text()) == profile,
+         and path.stat().st_size < 4096 and matches_profile(json.loads(path.read_text()), profile),
          "use a fresh directory or the existing private profile with mode 0600")
     import workspace
     workspace.bind(home)
@@ -88,13 +94,15 @@ def main():
     parser.add_argument("--check", action="store_true", help="check prerequisites only")
     for key in ("tenant", "project", "operator"):
         parser.add_argument("--"+key)
+    parser.add_argument("--mode", choices=("solo-operator", "strict-host"), default="solo-operator")
     args = parser.parse_args()
     report = prerequisites()
     if not report["missing"] and not args.check:
         try:
             if not all((args.tenant, args.project, args.operator)):
                 raise ValueError("provide --tenant, --project and --operator or use --check")
-            bootstrap(dict(tenant=args.tenant, project=args.project, operator=args.operator, mode="private"))
+            bootstrap(dict(tenant=args.tenant, project=args.project, operator=args.operator, mode=args.mode))
+            report["mode"] = args.mode
             report["workspace"] = "ready"
         except (OSError, ValueError, SystemExit) as exc:
             report["hold"] = str(exc)

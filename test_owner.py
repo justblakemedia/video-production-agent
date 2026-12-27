@@ -287,8 +287,9 @@ def revision(c,version,prior=None):
     print(version,flush=True)
 
 
-def start_operator(src,tenant="north"):
-    return subprocess.Popen([sys.executable,__file__,"review",src,tenant],stdin=subprocess.PIPE,
+def start_operator(src,tenant="north", *, solo=False):
+    return subprocess.Popen([sys.executable,__file__,"review",src,tenant,
+                             *(["solo-operator"] if solo else [])],stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE,text=True)
 
 
@@ -344,7 +345,7 @@ class Review(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             src = Path(temp)/"generated"
             study(src)
-            host = start_operator(src)
+            host = start_operator(src, solo=True)
             self.addCleanup(stop,host)
             job = host.stdout.readline().strip()
             home = src.parent/"north"
@@ -380,8 +381,15 @@ class Review(unittest.TestCase):
                 self.assertNotEqual(stage().returncode,0)
                 self.assertFalse((home/"jobs"/job/"plans"/(target+".json")).exists())
                 if target=="v4":
-                    event.update(owner_request_sha256=w.digest(decision), revision_brief="Review the opening shot.")
-                    w.save(path,event)
+                    path.unlink()
+                    cmd = [sys.executable, HERE/"owner_approve.py", "--confirm-owner-decision",
+                           "approve-owner-request", "t"+target, row["render_sha256"], job, version,
+                           w.digest(decision), target, "--revision-brief", "Review the opening shot."]
+                    approved = subprocess.run(cmd, env=dict(os.environ, CUTDESK_HOME=str(home)),
+                                              capture_output=True, text=True)
+                    self.assertEqual(approved.returncode, 0, approved.stderr)
+                    self.assertFalse(json.loads(approved.stdout)["publication_authorized"])
+                    self.assertEqual(w.read(path)["origin"], "solo-owner-chat")
                     grant = home/"owner-access.json"
                     valid = w.read(grant)
                     w.save(grant,dict(valid,expires=1))
@@ -480,5 +488,8 @@ if __name__=="__main__":
             and sys.argv[3] in ("north","south")):
         raise SystemExit("generated lab required")
     home=profile(src.parent,sys.argv[3])
+    if sys.argv[4:] == ["solo-operator"]:
+        path = home/"profile.json"
+        path.write_text(json.dumps(dict(json.loads(path.read_text()), mode="solo-operator")))
     os.environ["CUTDESK_HOME"]=str(home)
     simulated_host(sys.argv[1],src)

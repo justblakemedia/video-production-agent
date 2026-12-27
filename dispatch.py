@@ -49,7 +49,8 @@ def record(base, name):
     w.key(name)
     p = base / (name + ".json")
     w.need(not p.is_symlink() and p.is_file(), "trusted record unavailable")
-    return w.read(p)
+    data = w.read(p)
+    return workspace.trusted_event(data) if base.name == "trusted-events" else data
 
 
 def atomic(p, data):
@@ -126,7 +127,7 @@ def _dispatch(host, request):
         )
     )
     if "event_id" in expected and set(request) == expected - {"event_id"}:
-        raise ValueError("provide the authenticated host event_id for " + op)
+        raise ValueError("provide the trusted decision event_id for " + op)
     w.need(set(request) == expected, "unexpected request fields")
     out = host / "state"
     out.mkdir(exist_ok=True, mode=0o700)
@@ -237,7 +238,7 @@ def _dispatch(host, request):
                        f"delivery not authorized. Missing state/{job}/{version}.json critic_reference for an independent critic pass on this export")
             if op == "review":
                 w.need(row.get("render_sha256"), "select or revise a private draft before review")
-            w.need(request.get("event_id"), "provide the authenticated host event_id for " + op)
+            w.need(request.get("event_id"), "provide the trusted decision event_id for " + op)
             event_id = w.key(request["event_id"])
             e = record(host / "trusted-events", event_id)
             w.need(

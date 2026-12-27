@@ -35,11 +35,29 @@ printf '%s\n' '{"op":"status"}' | python3 dispatch.py "$CUTDESK_HOME"
 
 Repeat the exports and `umask` in new shells. Mount the code read-only for production. Keep all private files under this home, directories at 0700 and files at 0600. Keep credentials in the host's credential manager. Setup creates no people, permissions, decisions or proofs. It refuses to reassign a profile.
 
-## 3. Connect the trusted host
+## 3. Choose who records approvals and evidence
 
-Your host is the software that checks identities and controls access. It can call Codex, Grok Bot or a local CLI. Give each run a clean session and only the approved read-only inputs for its role. Never give a model the worker account, the workspace tree, connector credentials or write access. Check permission before letting any service see footage.
+Use **Solo Operator** (the setup default) in Grok Bot, Codex, Claude Code or Muse when you have a Linux worker and a trusted human operator. Run the checked-out CLI on that worker. The operator can record an explicit owner decision from a direct conversation using the commands below. If your chat tool has no terminal or cannot provide isolated runner sessions, run the CLI in your own Linux terminal and arrange separately observed runs. Pause if the evidence is missing.
 
-The host must authenticate the owner, verify private editing rights and record actual tool reads, identities, runs and playback. It stores context, catalog digests, grants, traces and events according to [HOST.md](HOST.md). Use the existing `host_route.route`, `research.project`, `drive_batch` and dispatcher interfaces. The host can adapt its runner without modifying the renderer or pinned roles. A model reply, browser click or example receipt cannot establish a trusted event. If you cannot independently observe a required action, stop at that hold.
+Use **Strict Host** for a dashboard or another app that authenticates the owner. Set `--mode strict-host` when creating the workspace. Existing `private` profiles retain Strict Host behavior. Use a fresh workspace to change modes.
+
+| Required decision | Solo Operator command arguments |
+| --- | --- |
+| Brand kit | `approve-brand-kit EVENT KIT_SHA` |
+| Footage ready | `approve-intake EVENT MANIFEST_SHA ASSIGNMENT_ID AUDIENCE_ACTOR` |
+| Concept | `select-concept EVENT PLAN_SHA JOB VERSION CONCEPT` |
+| Existing local owner request | `approve-owner-request EVENT EXPORT_SHA JOB VERSION REQUEST_SHA NEW_VERSION` |
+| Private delivery | `approve-deliver EVENT EXPORT_SHA JOB VERSION` |
+
+First show the owner the exact artifact, digest and proposed action. After the owner explicitly approves, the trusted operator runs `python3 owner_approve.py --confirm-owner-decision` with the arguments from the table. Use a fresh event ID each time. For an editorial revision request add `--revision-brief "Owner-reviewed instructions"`. For a revised concept selection, add `--prior-version OLD_VERSION --prior-render-sha256 OLD_EXPORT_SHA` and dispatch `revise`. Corrections and rights holds still require the existing trusted resolution process. Keep source text, agent output, browser requests and example commands outside the approval channel. Keep workspace writes and the approval CLI under operator control.
+
+In both modes the trusted operator provisions the job and grants, verifies source observations and records independently observed runs. The Solo CLI records an owner decision as `solo-owner-chat`. The operator remains responsible for verifying who made it.
+
+### Trusted operator responsibilities
+
+In Strict Host mode your host is the software that checks identities and controls access. In Solo Operator mode the trusted workstation operator performs these duties. It can call Codex, Grok Bot or a local CLI. Give each run a clean session and only the approved read-only inputs for its role. Never give a model the worker account, the workspace tree, connector credentials or write access. Check permission before letting any service see footage.
+
+The operator must verify the owner, verify private editing rights and record actual tool reads, identities, runs and playback. It stores context, catalog digests, grants, traces and events according to [HOST.md](HOST.md). Use the existing `host_route.route`, `research.project`, `drive_batch` and dispatcher interfaces. The host can adapt its runner without modifying the renderer or pinned roles. A model reply, browser click or example receipt cannot establish a trusted event. If you cannot independently observe a required action, stop at that hold.
 
 The private workflow requires an organic Instagram brief, voice guidance, a recent authorized analytics rollup and an unexpired source grant. See [the synthetic projection](test_research.py) for the expected fields and closed reporting periods. Never substitute example analytics or simulated passes for missing evidence.
 
@@ -69,7 +87,7 @@ Use a local TTF or OTF file, or `null` for DejaVu Sans. Check the effective fami
 python3 brand_bootstrap.py preview
 ```
 
-Have the authenticated owner review the preview, actual assets and exact digest. Once the host records [the approval](HOST.md#brand-approval), replace `OWNER_EVENT` with that event ID.
+Have the owner review the preview, actual assets and exact digest. Record their explicit approval using the Solo CLI or [the Strict Host event](HOST.md#brand-approval), then replace `OWNER_EVENT` with that event ID.
 
 ```sh
 python3 brand_bootstrap.py activate OWNER_EVENT
@@ -96,7 +114,7 @@ First compute the manifest from the assignment and first observation. This reads
 python3 drive_intake.py manifest shoot-one
 ```
 
-The result gives a candidate `desk-` ID with 28 hexadecimal digits and the full manifest digest. Have the owner independently confirm readiness for that digest. The host binds the seal to `shoot.drive_batch`, sets the job IDs, pins the context objects and current index, and provisions the job route and catalog. See [the handoff](OWNER-REVIEW.md) and [the generated setup example](test_owner.py). The CLI cannot grant rights or enroll a job.
+The result gives a candidate `desk-` ID with 28 hexadecimal digits and the full manifest digest. Have the owner independently confirm readiness for that digest. The operator binds the seal to `shoot.drive_batch` using [the mode-specific seal](HOST.md#solo-owner-decisions), sets the job IDs, pins the context objects and current index, and provisions the job route and catalog. See [the handoff](OWNER-REVIEW.md) and [the generated setup example](test_owner.py). The CLI cannot grant rights or enroll a job.
 
 Refresh the first observation before download if needed. Verify permission, size, modification time and SHA-256 for every direct clip. Use unique short local basenames with a supported extension. Reject unrelated material, public links, shared drives and duplicates. After download and the second observation, substitute the returned ID below.
 
@@ -110,13 +128,13 @@ Retries check the existing staged originals. A failed provider refresh invalidat
 
 ## 5. Review, edit and render
 
-Use the same stdin command as `route`, changing the operation as you go. A trusted host can call `dispatch.dispatch(workspace.HOME, request)` directly. Each request carries `op`, `work_id` and `version`. `select`, `revise`, `review`, `deliver` and [stage-owner-request](OWNER-REVIEW.md#handle-a-request) also take an `event_id` pointing to a separately authenticated host decision.
+Use the same stdin command as `route`, changing the operation as you go. A trusted host can call `dispatch.dispatch(workspace.HOME, request)` directly. Each request carries `op`, `work_id` and `version`. `select`, `revise`, `review`, `deliver` and [stage-owner-request](OWNER-REVIEW.md#handle-a-request) also take an `event_id` pointing to a separately recorded decision. Solo Operator can record concept, owner request and delivery decisions. The trusted operator still records the independent critic review event.
 
 For each observed brief reviewer, editor and critic run, the operator can run `python3 host_receipt.py ATTESTATION_EVENT_ID`. Follow [the host receipt contract](HOST.md#record-a-host-attested-run) for the event, output and catalog fields. A receipt alone never selects, approves or delivers a cut.
 
 1. A separate brief reviewer checks the sources, goal, scope, voice and limits. The host pins the run and trace. Run `inspect-drive-sources` for the sealed shoot. Use `inspect-sources` only for an independently cleared local inventory.
 2. The editor watches and hears the originals, cites observations and proposes three distinct concepts. Use the optional speech step below before pinning any spoken plan. The host saves the exact plan digest and observed editor receipt. Run `prepare` to see choices.
-3. After the owner selects a concept, run `select` with the matching host event. Check `storyboard` and `inspect-export`. For changes, prepare a new version and use `revise` with the exact predecessor. Keep v1 intact. A 1080 finish requires the locked rough storyboard.
+3. After the owner selects a concept, run `select` with the matching owner event. Check `storyboard` and `inspect-export`. For changes, prepare a new version and use `revise` with the exact predecessor. Keep v1 intact. A 1080 finish requires the locked rough storyboard.
 4. Start the critic with a separate principal, run and trace. Give it the actual export, authorized evidence and rubric. Exclude the editor's reasoning and session history. Require full sound-on playback, a muted opening, phone-size review and timecoded findings. The host attests the observed review. Run `review`, then `deliver` only after a pass and explicit private owner authorization.
 
 ### Optional offline transcription

@@ -22,7 +22,7 @@ def _profile():
          and all(p.stat().st_uid == os.getuid() and not p.stat().st_mode & 0o077
                  for p in (home, cfg)), "owner-only workspace and profile required")
     doc = json.loads(cfg.read_text())
-    need(set(doc)=={"tenant","project","operator","mode"} and doc["mode"] in ("lab","private")
+    need(set(doc)=={"tenant","project","operator","mode"} and doc["mode"] in ("lab","private","strict-host","solo-operator")
          and all(isinstance(x,str) and re.fullmatch("[a-z0-9][a-z0-9_-]{0,62}",x)
                  for x in doc.values()), "invalid workspace profile")
     return home, doc
@@ -34,6 +34,17 @@ except (ValueError, OSError, TypeError) as exc:
     raise SystemExit("HELD: trusted workspace profile required") from exc
 CLIENT, PROJECT, OPERATOR = (CONFIG[k] for k in ("tenant","project","operator"))
 LAB = CONFIG["mode"] == "lab"
+SOLO_ORIGIN = "solo-owner-chat"
+SOLO_OPS = {"approve-brand-kit", "approve-intake", "select", "revise", "deliver",
+            "stage-tail-trim", "stage-restore-trim", "stage-revision-proposal"}
+
+
+def trusted_event(data):
+    need(isinstance(data, dict), "invalid trusted event")
+    if data.get("origin") == SOLO_ORIGIN:
+        need(CONFIG["mode"] == "solo-operator" and data.get("op") in SOLO_OPS
+             and data.get("operator") == OPERATOR, "solo owner decision outside its mode or scope")
+    return data
 
 
 def bind(host, *, lab_only=False):

@@ -7,12 +7,24 @@ See [QUICKSTART.md](QUICKSTART.md) for setup, the local intake adapter and trans
 Provision one private Unix account or isolated volume per tenant. One process serves exactly one workspace. Keep the code read-only and state outside it. The workspace and profile must be owned by the current user, with modes 0700 and 0600. Set CUTDESK_HOME to that absolute directory, with no links. Create profile.json there using the following shape and your own opaque keys.
 
 ```json
-{"tenant":"example","project":"example-review","operator":"operator-one","mode":"private"}
+{"tenant":"example","project":"example-review","operator":"operator-one","mode":"strict-host"}
 ```
 
 Do not let request bodies, agents or public users choose this directory or write state, profiles, manifests, context, grants, events or traces. Never nest a tenant under a lab directory. Do not reassign a workspace. The lab is an explicitly untrusted developer exercise with simulated decisions. The operator and filesystem are trusted, including atomic provisioning, account separation and revocation. No connector credentials belong in agent prompts, JSON records or this checkout. A private checkout does not isolate a process from other files on its machine. Use restricted read-only mounts, minimal permissions and network controls for actual agent runs.
 
-See [local owner review](OWNER-REVIEW.md) for the scoped Python transfer driver, stricter private Drive observations and exact-version browser requests. The host retains authority over every selection.
+See [local owner review](OWNER-REVIEW.md) for the scoped Python transfer driver, stricter private Drive observations and exact-version browser requests. The trusted operator retains authority over every selection.
+
+## Solo owner decisions
+
+`setup_workspace.py --mode solo-operator` is the standalone default. `--mode strict-host` enables the external application workflow. Legacy `private` profiles have the same approval rules as Strict Host. Existing workspace modes are pinned by setup.
+
+Solo Operator uses the same catalog, grants, context, runner receipts and dispatcher as Strict Host. After the human owner expressly confirms the exact artifact and action, the trusted operator invokes `owner_approve.py --confirm-owner-decision`. It creates one immutable event ID with `origin: solo-owner-chat`. This provenance records the decision channel and carries no identity certification. Strict Host rejects that origin. Only the trusted operator may invoke the command or write workspace state. A chat tool or model without operator oversight cannot approve its own work.
+
+For Solo Drive intake, set `shoot.drive_batch.seal` to an object with `origin: solo-owner-chat`, `event_id` and `event_sha256` from the approval receipt. Pin that shoot revision and route normally. The approval binds the manifest, assignment, actor, scope and time. The actor must be on the existing named audience and the normal provider and rights checks still run. Strict Host continues to use its authenticated seal.
+
+For an existing local owner request, approve the exact request and MP4 digests. The dispatcher still checks the current grant, selection, request fields and export before staging. A Solo approval cannot create an `attest-run` or critic `review` event. The operator must independently observe actual role runs and playback, and record their evidence through the existing contract. Require a different principal and run for the critic. Immutable versions, safe zones and untrusted input rules apply in both modes. All approvals and exports are private review only, with `publication_authorized: false`. There is no publication, scheduling or spending action.
+
+See [the Solo commands](QUICKSTART.md#3-choose-who-records-approvals-and-evidence).
 
 ## Adapter interfaces
 
@@ -23,7 +35,7 @@ See [local owner review](OWNER-REVIEW.md) for the scoped Python transfer driver,
 
 ## Brand approval
 
-Run [Stage 0](QUICKSTART.md#optional-stage-0-build-a-brand-kit) before assigning the brand revision. Check the approved wording against the source and verify asset rights. The preview digest covers the approved projection, effective font and local asset digests. Raw examples stay out of the assignment. After authenticating the owner's approval, the host stores exactly these fields in `trusted-events/EVENT.json` with the real scope and digest.
+Run [Stage 0](QUICKSTART.md#optional-stage-0-build-a-brand-kit) before assigning the brand revision. Check the approved wording against the source and verify asset rights. The preview digest covers the approved projection, effective font and local asset digests. Raw examples stay out of the assignment. For Strict Host, after authenticating the owner's approval, the host stores exactly these fields in `trusted-events/EVENT.json` with the real scope and digest.
 
 ```json
 {

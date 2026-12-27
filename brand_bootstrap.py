@@ -158,8 +158,11 @@ def resolve(doc):
 def approval(event_id, pin):
     from host_route import load_record
     event = load_record(ws.HOME/"trusted-events",event_id)
-    need(event == dict(op="approve-brand-kit",operator=ws.OPERATOR,tenant=ws.CLIENT,
-                       project=ws.PROJECT,brand_kit_sha256=pin,decision="approve-private-review"),
+    expected = dict(op="approve-brand-kit",operator=ws.OPERATOR,tenant=ws.CLIENT,
+                    project=ws.PROJECT,brand_kit_sha256=pin,decision="approve-private-review")
+    if event.get("origin") == ws.SOLO_ORIGIN:
+        expected["origin"] = ws.SOLO_ORIGIN
+    need(event == expected,
          "authenticated owner approval required for this exact brand kit")
 
 
