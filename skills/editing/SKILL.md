@@ -16,7 +16,7 @@ Start with a reversible spoken rough cut. Preserve natural pauses and sentence e
 
 ### Cut by ear
 
-Where the recording supports it, audition a J-cut (incoming audio leads picture) or L-cut (outgoing audio continues) by about 0.15–0.35 seconds. Listen through both edges. Keep speaker attribution, complete words, consent and exact caption spans intact. The current worker links each shot's audio and picture. Use a straight cut there. Flag any proposed split edit for a capable supervised timeline and fresh review. Never fake an offset by changing verified speech times.
+Where the recording supports it, audition a J-cut (incoming audio leads picture) or L-cut (outgoing audio continues) by about 0.15–0.35 seconds. Listen through both edges. Keep speaker attribution, complete words, consent and exact caption spans intact. Outside a continuous audio_spine, the current worker links each shot's audio and picture, so use a straight cut there. On an audio_spine, offset_frames can shift a cutaway's picture alone for a supported split edit. Flag any proposed split edit for a capable supervised timeline and fresh review. Never fake an offset by changing verified speech times.
 
 For example, open on the print lifting off the block. By second two, show which edge to lift. By second four, reveal the clean edge. Skip the greeting and second identical pull.
 

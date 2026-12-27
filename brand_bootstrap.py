@@ -82,7 +82,7 @@ def website(url):
     return " ".join(" ".join(page.parts).split())[:3000]
 
 
-def local(root, name, extensions):
+def local(root, name, extensions, unsafe="unsafe brand file"):
     need(isinstance(name,str) and re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}",name)
          and Path(name).suffix.lower() in extensions, "invalid local import or brand asset name")
     path = root/name
@@ -90,7 +90,7 @@ def local(root, name, extensions):
     if path.exists():
         stat = path.stat()
         need(path.is_file() and stat.st_nlink == 1 and stat.st_uid == os.getuid()
-             and not stat.st_mode & 0o077 and stat.st_size <= 16*1024*1024, "unsafe brand file")
+             and not stat.st_mode & 0o077 and stat.st_size <= 16*1024*1024, unsafe)
     return path
 
 
