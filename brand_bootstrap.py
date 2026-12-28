@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import socket
+import subprocess
 import ssl
 import sys
 import tempfile
@@ -82,7 +83,7 @@ def website(url):
     return " ".join(" ".join(page.parts).split())[:3000]
 
 
-def local(root, name, extensions, unsafe="unsafe brand file"):
+def local(root, name, extensions, unsafe="unsafe brand file", limit=16*1024*1024):
     need(isinstance(name,str) and re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}",name)
          and Path(name).suffix.lower() in extensions, "invalid local import or brand asset name")
     path = root/name
@@ -90,11 +91,50 @@ def local(root, name, extensions, unsafe="unsafe brand file"):
     if path.exists():
         stat = path.stat()
         need(path.is_file() and stat.st_nlink == 1 and stat.st_uid == os.getuid()
-             and not stat.st_mode & 0o077 and stat.st_size <= 16*1024*1024, unsafe)
+             and not stat.st_mode & 0o077 and stat.st_size <= limit, unsafe)
     return path
 
 
-def draft(ctx, url, posts, style_export=None):
+
+def style_video(ctx, name):
+    from creator_style import VIDEO_LIMIT
+    found = []
+    for folder in ("imports", "brand"):
+        root = ctx/folder
+        if root.is_symlink() or root.exists() and root.resolve() != root:
+            need(False, "unsafe style video file")
+        if not root.is_dir():
+            continue
+        path = local(root, name, {".mp4", ".mov"}, unsafe="unsafe style video file", limit=VIDEO_LIMIT)
+        if path.is_file():
+            found.append(path)
+    need(len(found) == 1, "reference video missing or duplicated")
+    return found[0]
+
+
+def reference_videos(ctx, names, sidecar_name=None):
+    import json as _json
+    from creator_style import observe, sidecar, summarize
+    need(isinstance(names, list) and 3 <= len(names) <= 5, "select three to five reference videos")
+    need(len(set(names)) == len(names), "duplicate reference video")
+    ids = []
+    paths = []
+    for name in names:
+        path = style_video(ctx, name)
+        post_id = path.stem
+        need(re.fullmatch(r"[A-Za-z0-9_-]{1,100}", post_id), "invalid reference video name")
+        ids.append(post_id)
+        paths.append(path)
+    notes = {}
+    if sidecar_name:
+        side = local(ctx/"imports", sidecar_name, {".json"})
+        need(side.is_file() and side.stat().st_size <= LIMIT, "style sidecar unavailable")
+        notes = sidecar(_json.loads(side.read_text()), set(ids))
+    rows = [observe(path, post_id, notes.get(post_id)) for path, post_id in zip(paths, ids)]
+    return dict(references=rows, summary=summarize(rows))
+
+
+def draft(ctx, url, posts, style_export=None, style_videos=None, style_sidecar=None):
     samples = [website(url)] if url else []
     if posts:
         path = local(ctx/"imports", posts, {".json",".txt"})
@@ -109,7 +149,9 @@ def draft(ctx, url, posts, style_export=None):
             need(isinstance(line,str), "caption or text required")
             samples.append(" ".join(line.split())[:500])
     samples = [s for s in samples if s]
-    need(samples or style_export,"supply a website or exported captions")
+    need(samples or style_export or style_videos,"supply a website or exported captions")
+    need(not (style_export and style_videos), "use either a style export or reference videos")
+    need(style_sidecar is None or style_videos, "a style sidecar belongs with reference videos")
     tokens = Counter(re.findall(r"[^\W\d_]{4,}", " ".join(samples).casefold()))
     voice = dict(tone="", vocabulary=[k for k,n in tokens.most_common(20) if n > 1],
                  banned_phrases=[], audience="", core_offers=[], ctas=[], proof_points=[])
@@ -120,6 +162,8 @@ def draft(ctx, url, posts, style_export=None):
         need(path.stat().st_size <= LIMIT, "style export too large")
         rows = json.loads(path.read_text())
         style = dict(style_profile=dict(references=rows, summary=summarize(rows)))
+    elif style_videos:
+        style = dict(style_profile=reference_videos(ctx, style_videos, style_sidecar))
     return dict(**style,schema=1, state="draft", tenant=ws.CLIENT, project=ws.PROJECT,
                 untrusted_samples=samples, voice=voice, visual=DEFAULT, publication_authorized=False)
 
@@ -202,6 +246,9 @@ def main():
     cmd = parser.add_subparsers(dest="action",required=True)
     new = cmd.add_parser("draft")
     new.add_argument("--style-export")
+    new.add_argument("--style-videos", nargs="+")
+    new.add_argument("--style-video", action="append")
+    new.add_argument("--style-sidecar")
     new.add_argument("--website")
     new.add_argument("--posts")
     cmd.add_parser("preview")
@@ -210,7 +257,8 @@ def main():
     need(not ws.LAB,"private operator required")
     ctx = ws.bind(ws.HOME)/"context"
     if args.action=="draft":
-        doc = draft(ctx,args.website,args.posts,args.style_export)
+        videos = list(args.style_videos or []) + list(args.style_video or [])
+        doc = draft(ctx,args.website,args.posts,args.style_export,videos or None,args.style_sidecar)
         path = ctx/"brand_kit.json"
         need(not path.exists(),"archive the existing draft before creating another")
         atomic(path,doc)
@@ -220,7 +268,10 @@ def main():
     pin = json_digest(kit)
     result = dict(brand_kit_sha256=pin,font=kit["font"],publication_authorized=False)
     if args.action=="preview":
-        return dict(result,state="awaiting_owner_approval",projection=kit)
+        preview = dict(result,state="awaiting_owner_approval",projection=kit)
+        if "style_profile" in doc:
+            preview["references"] = doc["style_profile"]["references"]
+        return preview
     approval(args.event_id,pin)
     root = ctx/"brand-kits"
     root.mkdir(mode=0o700,exist_ok=True)
@@ -236,7 +287,7 @@ def main():
 if __name__ == "__main__":
     try:
         print(json.dumps(main()))
-    except (ValueError, KeyError, TypeError, OSError, HTTPException, Image.DecompressionBombError) as exc:
+    except (ValueError, KeyError, TypeError, OSError, HTTPException, Image.DecompressionBombError, subprocess.SubprocessError) as exc:
         reason = str(exc) if isinstance(exc,ValueError) else "check the website, local inputs and owner event"
         print(json.dumps(dict(state="held",reason=reason,publication_authorized=False)))
         sys.exit(1)
