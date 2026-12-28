@@ -183,3 +183,26 @@ Place an annotated export of 3–5 owner-selected top posts in context/imports a
 For a narrative cut, use the audio_spine and picture_track fields in skills/editing/SKILL.md. Omit both for sequential editing. For native Instagram audio, export clean audio and leave the route music setting at none.
 
 For a licensed local bed, store the track and ID.json under context/music with owner-only permissions. The manifest contains tenant, project, file, sha256, source, license, private_review (true) and expires (Unix seconds). Pin the same object with id and manifest_sha256 (cut_engine.digest of the manifest) in the assigned rights record and the plan under music_bed. Use licensed-local in the route's music field. The worker loops the supplied audio as needed, reduces bed gain during marked speech, fades both ends and checks the encoded output for −18 to −14 LUFS and at most −1 dBTP.
+
+### Multi-platform and multi-handle fan-out
+
+After a private delivery is approved, one cut can be prepared for several handles and platforms without publishing anything. Setup creates `context/handles/`. Add one owner-only (0600) profile per handle, for example `context/handles/clips.json`:
+
+```json
+{
+  "schema": 1, "id": "clips", "handle": "@example_clips", "role": "clips",
+  "platforms": ["instagram", "tiktok", "shorts", "x"],
+  "voice_angle": "Fast highlight angle.", "cta_template": "Follow for the next clip.",
+  "hashtag_limit": 5, "tenant": "studio", "project": "studio-review"
+}
+```
+
+Supported platforms are `instagram`, `tiktok`, `shorts`, `facebook`, `linkedin`, `x`, `threads` and `snapchat`. Profiles must not contain credentials, tokens or URLs with credentials. Check one with `python3 fanout.py validate-handle clips`.
+
+```sh
+python3 fanout.py build --job JOB --delivery jobs/JOB/delivery --handles main clips founder-bts --caption-hook "Watch the reveal."
+```
+
+`--delivery` accepts the job's private delivery folder, the delivered `RENDER_SHA256.mp4`, or a small JSON manifest naming that file and its SHA-256. The command refuses anything that is not an approved private delivery: the version record must be `delivered` with a critic pass and an intact `deliverable` digest, and the MP4 bytes must match its name. Add `--platforms` to limit the platforms.
+
+The result is an immutable bundle at `delivery/JOB/fanout/BUNDLE_SHA256/` with one `HANDLE/PLATFORM/post-pack.json` per slot (caption draft trimmed to that platform's character limit, CTA, safe-zone notes, source MP4 digest) and a top-level `fanout-manifest.json`. Identical inputs return the same bundle; a changed bundle is refused. Every file carries `"publication_authorized": false` and `"requires_operator_approval": true`. This repository never posts, schedules or connects to social APIs. A separate Layer-3 operator (for example Grok Bot with Zernio) may schedule a pack only after the owner explicitly approves that exact pack.
