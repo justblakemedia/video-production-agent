@@ -110,6 +110,14 @@ def media(plan, root):
     for aid, (p, expected) in result.items():
         facts = inspect(p)
         need(facts["sha256"] == expected, "source changed")
+        duration = facts["duration"]
+        need(
+            math.isfinite(duration)
+            and 0.25 <= duration <= 1200
+            and 0 < facts["width"] <= 8192
+            and 0 < facts["height"] <= 8192,
+            "source outside inspection bounds",
+        )
         result[aid] = (p, facts)
     return result
 

@@ -102,8 +102,23 @@ class SoundClock(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"license"):
             w.render(p,self.sel(p),self.src,self.root/"unlicensed",fixture_mode=True)
         path.unlink()
-        with self.assertRaises(OSError):
+        with self.assertRaises(ValueError) as missing:
             w.render(p,self.sel(p),self.src,self.root/"missing-license",fixture_mode=True)
+        self.assertEqual(str(missing.exception), "music manifest unavailable")
+        self.assertNotIn(str(path), str(missing.exception))
+        self.assertNotIn("/", str(missing.exception))
+
+
+    def test_missing_music_manifest_raises_without_path(self):
+        import music_bed
+        import workspace
+        pin = dict(id="absent-bed", manifest_sha256="0" * 64)
+        with self.assertRaises(ValueError) as caught:
+            music_bed.licensed(pin)
+        message = str(caught.exception)
+        self.assertEqual(message, "music manifest unavailable")
+        self.assertNotIn(str(workspace.HOME), message)
+        self.assertNotIn("/", message)
 
     def test_silent_hold_then_real_audio(self):
         p=copy.deepcopy(self.plan);p['revision']='silence-then-sound'

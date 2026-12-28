@@ -12,12 +12,15 @@ def licensed(pin):
     name = pin["id"]
     need(isinstance(name,str) and re.fullmatch("[a-z0-9_-]{1,63}",name), "invalid bed id")
     folder = workspace.HOME/"context/music"
-    doc = json.loads(local(folder,name+".json",{".json"}).read_text())
+    try:
+        doc = json.loads(local(folder,name+".json",{".json"},"unsafe music file").read_text())
+    except FileNotFoundError:
+        raise ValueError("music manifest unavailable") from None
     need(json_digest(doc) == pin["manifest_sha256"] and doc["tenant"] == workspace.CLIENT
          and doc["project"] == workspace.PROJECT and doc["private_review"] is True
          and all(isinstance(doc[k],str) and doc[k].strip() for k in ("source","license"))
          and type(doc["expires"]) is int and doc["expires"] > time.time(), "music license unavailable")
-    track = local(folder,doc["file"],{".wav",".mp3",".m4a"})
+    track = local(folder,doc["file"],{".wav",".mp3",".m4a"},"unsafe music file")
     need(file_digest(track) == doc["sha256"], "licensed music bytes changed")
     return track
 

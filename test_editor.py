@@ -15,6 +15,25 @@ class Acceptance(unittest.TestCase):
     def sel(self,actor="fixture-reviewer"):
         return dict(actor=actor,concept=self.p["concepts"][0]["id"],decision="select-for-private-draft",source_reference="test",plan_sha256=w.digest(self.p))
     def test_three_concepts(self): self.assertEqual(len(w.validate(self.p,self.root)),3)
+
+    def test_source_outside_inspection_bounds_is_rejected(self):
+        from unittest.mock import patch
+        base = w.inspect(self.root / self.p["sources"][0]["file"])
+        cases = (
+            dict(width=8193),
+            dict(height=8193),
+            dict(width=0),
+            dict(duration=1200.01),
+            dict(duration=0.1),
+            dict(duration=float("inf")),
+        )
+        for change in cases:
+            facts = dict(base, **change)
+            with patch.object(w, "inspect", return_value=facts):
+                with self.assertRaisesRegex(ValueError, "source outside inspection bounds"):
+                    w.media(self.p, self.root)
+        self.assertEqual(len(w.media(self.p, self.root)), len(self.p["sources"]))
+
     def test_wrong_client(self):self.p["sources"][0]["client"]="other";self.invalid()
     def test_missing_rights(self):self.p["sources"][0]["private_edit"]=False;self.invalid()
     def test_paid_scope(self):self.p["usage"]="paid";self.invalid()
